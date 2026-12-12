@@ -77,7 +77,7 @@ Guests scan a QR code on the TV to join from their phones (over 5G/LTE or Wi-Fiâ
 
 ### 1. Clone the Repository on Your Raspberry Pi
 ```bash
-git clone https://github.com/glen-foster/8bit-dj.git ~/8bit-dj
+git clone https://github.com/glen-ce/8bit-dj.git ~/8bit-dj
 cd ~/8bit-dj
 ```
 
@@ -120,7 +120,7 @@ sudo reboot
 You can also run the entire Jukebox on a laptop connected to a TV or speakers:
 
 ```bash
-git clone https://github.com/glen-foster/8bit-dj.git
+git clone https://github.com/glen-ce/8bit-dj.git
 cd 8bit-dj
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
