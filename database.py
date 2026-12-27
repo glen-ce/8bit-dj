@@ -245,27 +245,37 @@ def ensure_user(client_id: str, preferred_name: Optional[str] = None) -> Dict[st
         }
 
 
-def reroll_username(client_id: str) -> Dict[str, Any]:
-    new_name = generate_retro_username()
+def set_username(client_id: str, new_name: str) -> Dict[str, Any]:
+    """Sets a client's unified DJ tag & Smash Arena brawler name across users, active queue, and fighters."""
+    clean = (new_name or "").strip()[:20] or generate_retro_username()
+    now = time.time()
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM users WHERE client_id = ?", (client_id,)).fetchone()
         if not row:
             conn.execute(
-                "INSERT INTO users (client_id, username, wins, requests_count, votes_cast) VALUES (?, ?, 0, 0, 0)",
-                (client_id, new_name),
+                "INSERT INTO users (client_id, username, wins, requests_count, votes_cast, updated_at) VALUES (?, ?, 0, 0, 0, ?)",
+                (client_id, clean, now),
             )
         else:
             conn.execute(
                 "UPDATE users SET username = ?, updated_at = ? WHERE client_id = ?",
-                (new_name, time.time(), client_id),
+                (clean, now, client_id),
             )
-            # Also update active queue items requested by this user
             conn.execute(
                 "UPDATE queue SET requested_by_name = ? WHERE requested_by_id = ? AND status IN ('queued', 'pending_approval')",
-                (new_name, client_id),
+                (clean, client_id),
             )
+        # Keep Smash Arena brawler name in sync with DJ tag
+        conn.execute(
+            "UPDATE fighters SET fighter_name = ?, updated_at = ? WHERE client_id = ?",
+            (clean, now, client_id),
+        )
         conn.commit()
         return dict(conn.execute("SELECT * FROM users WHERE client_id = ?", (client_id,)).fetchone())
+
+
+def reroll_username(client_id: str) -> Dict[str, Any]:
+    return set_username(client_id, generate_retro_username())
 
 
 def add_to_queue(
@@ -881,7 +891,7 @@ def upsert_fighter(
     photo_head_b64: Optional[str] = None,
 ) -> Dict[str, Any]:
     now = time.time()
-    clean_name = (fighter_name or "FIGHTER").strip()[:16] or "FIGHTER"
+    clean_name = (fighter_name or "FIGHTER").strip()[:20] or "FIGHTER"
     clean_mode = head_mode if head_mode in ("manual", "photo_head", "ai_avatar") else "manual"
     with get_conn() as conn:
         existing = conn.execute(
@@ -910,6 +920,16 @@ def upsert_fighter(
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (client_id, clean_name, clean_mode, json.dumps(config), final_photo, now),
+            )
+        # Keep DJ tag & active queue display name synced with brawler name
+        if not client_id.startswith("cpu_bot_"):
+            conn.execute(
+                "UPDATE users SET username = ?, updated_at = ? WHERE client_id = ?",
+                (clean_name, now, client_id),
+            )
+            conn.execute(
+                "UPDATE queue SET requested_by_name = ? WHERE requested_by_id = ? AND status IN ('queued', 'pending_approval')",
+                (clean_name, client_id),
             )
         conn.commit()
     return get_fighter(client_id) or {}

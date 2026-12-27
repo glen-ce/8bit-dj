@@ -315,18 +315,25 @@ def sanitize_fighter_config(raw: Dict[str, Any], seed_key: str = "default") -> D
 
 
 def ensure_fighter_for_client(client_id: str) -> Dict[str, Any]:
-    """Returns persisted fighter for `client_id`, creating a fun deterministic default if none exists."""
+    """Returns persisted fighter for `client_id`, always synced with the player's DJ tag."""
+    user = database.ensure_user(client_id)
+    dj_name = (user.get("username") or "FIGHTER").strip()[:20] or "FIGHTER"
     existing = database.get_fighter(client_id)
     if existing:
         existing["config"] = sanitize_fighter_config(existing.get("config") or {}, client_id)
+        if existing.get("fighter_name") != dj_name:
+            existing = database.upsert_fighter(
+                client_id=client_id,
+                fighter_name=dj_name,
+                head_mode=existing.get("head_mode", "manual"),
+                config=existing["config"],
+            )
         return existing
 
-    user = database.ensure_user(client_id)
-    fname = re.sub(r"[^A-Za-z0-9_ -]", "", user.get("username", "FIGHTER"))[:14].upper() or "FIGHTER"
     cfg = sanitize_fighter_config({}, client_id)
     return database.upsert_fighter(
         client_id=client_id,
-        fighter_name=fname,
+        fighter_name=dj_name,
         head_mode="manual",
         config=cfg,
         photo_head_b64="",

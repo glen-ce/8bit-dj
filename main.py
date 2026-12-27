@@ -630,6 +630,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 class RegisterUserRequest(BaseModel):
     client_id: str
     reroll: bool = False
+    username: Optional[str] = None
 
 
 class QueueTrackRequest(BaseModel):
@@ -869,8 +870,13 @@ async def api_get_state(
 
 @app.post("/api/user")
 async def api_user(req: RegisterUserRequest) -> Dict[str, Any]:
-    if req.reroll:
+    if req.username and req.username.strip():
+        user = database.set_username(req.client_id, req.username.strip())
+        arena_manager.refresh_fighter_in_seats(req.client_id)
+        await broadcast_state()
+    elif req.reroll:
         user = database.reroll_username(req.client_id)
+        arena_manager.refresh_fighter_in_seats(req.client_id)
         await broadcast_state()
     else:
         user = database.ensure_user(req.client_id)
@@ -1444,6 +1450,7 @@ async def websocket_endpoint(
 
             elif mtype == "reroll_name":
                 user = database.reroll_username(client_id)
+                arena_manager.refresh_fighter_in_seats(client_id)
                 await websocket.send_json({"type": "user_updated", "user": user})
                 await broadcast_state()
 

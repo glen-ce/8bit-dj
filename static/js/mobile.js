@@ -64,6 +64,9 @@ function renderMobileState(state) {
     document.getElementById('djUsername').textContent = state.user.username;
     document.getElementById('djWins').textContent = `${state.user.wins || 0} WINS`;
     document.getElementById('djVotes').textContent = `${state.user.votes_cast || 0} VOTES`;
+    if (typeof window.syncFighterNameFromDj === 'function') {
+      window.syncFighterNameFromDj(state.user.username);
+    }
   }
 
   if (Array.isArray(state.voted_queue_ids)) {
@@ -259,9 +262,37 @@ function escapeHtml(str) {
 }
 
 // =========================================================================
-// 3. USER ACTIONS (VOTE, RE-ROLL, FAST TRACK, OPEN SEARCH)
+// 3. USER ACTIONS (VOTE, RE-ROLL + UNDO, FAST TRACK, OPEN SEARCH)
 // =========================================================================
+let usernameHistory = [];
+try {
+  const rawHist = JSON.parse(localStorage.getItem('jukebox_name_history') || '[]');
+  if (Array.isArray(rawHist)) usernameHistory = rawHist.slice(-15);
+} catch (err) {}
+
+function updateUndoBtnUi() {
+  const btn = document.getElementById('undoNameBtn');
+  if (!btn) return;
+  const hasHistory = usernameHistory.length > 0;
+  btn.disabled = !hasHistory;
+  btn.className = hasHistory
+    ? 'retro-btn px-2 py-2 bg-amber-400 text-black border-white text-[8px] hover:bg-amber-300'
+    : 'retro-btn px-2 py-2 bg-gray-800 text-gray-500 border-gray-600 text-[8px] opacity-50';
+}
+
+window.pushUsernameHistory = function (prevName) {
+  const clean = String(prevName || '').trim();
+  if (!clean || clean === 'LOADING_DJ...') return;
+  if (usernameHistory[usernameHistory.length - 1] !== clean) {
+    usernameHistory.push(clean);
+    if (usernameHistory.length > 15) usernameHistory.shift();
+    localStorage.setItem('jukebox_name_history', JSON.stringify(usernameHistory));
+  }
+  updateUndoBtnUi();
+};
+
 async function rerollUsername() {
+  const curName = (document.getElementById('djUsername') && document.getElementById('djUsername').textContent || '').trim();
   try {
     const res = await fetch('/api/user', {
       method: 'POST',
@@ -270,14 +301,47 @@ async function rerollUsername() {
     });
     const data = await res.json();
     if (data.ok && data.user) {
+      if (curName && curName !== data.user.username) {
+        window.pushUsernameHistory(curName);
+      }
       document.getElementById('djUsername').textContent = data.user.username;
       localStorage.setItem('jukebox_username', data.user.username);
-      showToast(`NEW DJ TAG: ${data.user.username}`);
+      if (typeof window.syncFighterNameFromDj === 'function') {
+        window.syncFighterNameFromDj(data.user.username);
+      }
+      showToast(`NEW NAME: ${data.user.username}`);
     }
   } catch (e) {
     showToast("FAILED TO RE-ROLL NAME", true);
   }
 }
+
+async function undoUsername() {
+  if (usernameHistory.length === 0) return;
+  const prevName = usernameHistory.pop();
+  localStorage.setItem('jukebox_name_history', JSON.stringify(usernameHistory));
+  updateUndoBtnUi();
+  try {
+    const res = await fetch('/api/user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: CLIENT_ID, username: prevName })
+    });
+    const data = await res.json();
+    if (data.ok && data.user) {
+      document.getElementById('djUsername').textContent = data.user.username;
+      localStorage.setItem('jukebox_username', data.user.username);
+      if (typeof window.syncFighterNameFromDj === 'function') {
+        window.syncFighterNameFromDj(data.user.username);
+      }
+      showToast(`RESTORED NAME: ${data.user.username}`);
+    }
+  } catch (e) {
+    showToast("FAILED TO UNDO NAME", true);
+  }
+}
+
+updateUndoBtnUi();
 
 async function voteTrack(queueId, direction = 1) {
   try {

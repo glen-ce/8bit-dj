@@ -353,9 +353,17 @@
     if (creatorOpen) refreshCreatorUi();
   };
 
+  window.syncFighterNameFromDj = function (djName) {
+    if (!myFighter || !djName) return;
+    if (myFighter.fighter_name !== djName) {
+      myFighter.fighter_name = djName;
+      refreshCreatorUi();
+    }
+  };
+
   window.updateCreatorField = function (field, val) {
     if (!myFighter) return;
-    myFighter[field] = String(val || '').toUpperCase().slice(0, 14);
+    myFighter[field] = String(val || '').slice(0, 20);
   };
 
   window.updateCreatorConfig = function (key, val) {
@@ -583,6 +591,7 @@
 
   window.saveFighterProfile = async function () {
     if (!myFighter) return;
+    const prevDj = (document.getElementById('djUsername') && document.getElementById('djUsername').textContent || '').trim();
     const btn = document.getElementById('saveFighterBtn');
     if (btn) btn.textContent = 'SAVING...';
     try {
@@ -599,9 +608,17 @@
       });
       const data = await res.json();
       if (res.ok && data.ok) {
+        if (prevDj && data.fighter && prevDj !== data.fighter.fighter_name && typeof window.pushUsernameHistory === 'function') {
+          window.pushUsernameHistory(prevDj);
+        }
         myFighter = data.fighter;
+        if (myFighter && myFighter.fighter_name) {
+          const djEl = document.getElementById('djUsername');
+          if (djEl) djEl.textContent = myFighter.fighter_name;
+          localStorage.setItem('jukebox_username', myFighter.fighter_name);
+        }
         refreshCreatorUi();
-        showToast(`SAVED FIGHTER: ${myFighter.fighter_name}!`);
+        showToast(`SAVED: ${myFighter.fighter_name}!`);
         creatorOpen = false;
         updateBrawlViewVisibility();
         window.loadPartyRoster();

@@ -20,16 +20,25 @@
         <div id="djUsername" class="text-xs text-[#00f5d4] truncate">LOADING_DJ...</div>
       </div>
 
-      <div class="flex items-center gap-2 shrink-0">
-        <div class="px-2.5 py-1.5 bg-black border-2 border-amber-400 text-center">
-          <div id="djWins" class="text-[10px] text-amber-300">0 WINS</div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div class="px-2 py-1.5 bg-black border-2 border-amber-400 text-center">
+          <div id="djWins" class="text-[9px] text-amber-300">0 WINS</div>
           <div id="djVotes" class="text-[7px] text-gray-400">0 VOTES</div>
         </div>
         <button
+          id="undoNameBtn"
+          onclick="undoUsername()"
+          disabled
+          title="Undo last name change"
+          class="retro-btn px-2 py-2 bg-gray-800 text-gray-500 border-gray-600 text-[8px] opacity-50"
+        >
+          &#8630;
+        </button>
+        <button
           id="rerollBtn"
           onclick="rerollUsername()"
-          title="Re-Roll 8-Bit Name"
-          class="retro-btn px-2.5 py-2 bg-pink-600 text-white text-[9px] hover:bg-pink-500"
+          title="Re-Roll 8-Bit DJ & Brawler Name"
+          class="retro-btn px-2.5 py-2 bg-pink-600 text-white text-[8px] hover:bg-pink-500"
         >
           RE-ROLL
         </button>
@@ -383,10 +392,10 @@
               <input
                 id="creatorNameInput"
                 type="text"
-                maxlength="14"
-                placeholder="FIGHTER NAME"
+                maxlength="20"
+                placeholder="DJ / BRAWLER NAME"
                 oninput="updateCreatorField('fighter_name', this.value)"
-                class="w-full bg-black border-2 border-[#00f5d4] px-2 py-1.5 text-[10px] text-white uppercase focus:outline-none"
+                class="w-full bg-black border-2 border-[#00f5d4] px-2 py-1.5 text-[10px] text-white focus:outline-none"
               />
               <!-- Photo Upload / Camera Capture -->
               <label class="retro-btn block w-full py-2 bg-pink-600 text-white text-[8px] text-center cursor-pointer">
@@ -556,7 +565,7 @@
     </section>
   </main>
 
-  <script src="/static/js/mobile.js?v=5"></script>
-  <script src="/static/js/mobile-arena.js?v=3"></script>
+  <script src="/static/js/mobile.js?v=6"></script>
+  <script src="/static/js/mobile-arena.js?v=4"></script>
 </body>
 </html>
