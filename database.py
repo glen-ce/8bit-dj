@@ -891,8 +891,8 @@ def upsert_fighter(
         final_photo = photo_head_b64 if photo_head_b64 is not None else (
             existing["photo_head_b64"] if existing else ""
         )
-        # Keep stored photo head compact (<24KB data URL)
-        if final_photo and len(final_photo) > 28000:
+        # Keep stored photo head compact (<48KB data URL for crisp 48x48 PNG cutout)
+        if final_photo and len(final_photo) > 48000:
             final_photo = ""
         if existing:
             conn.execute(

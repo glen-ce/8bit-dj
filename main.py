@@ -682,6 +682,8 @@ class FighterSaveRequest(BaseModel):
 class FighterPhotoRequest(BaseModel):
     client_id: str
     image_data: str
+    user_cropped: bool = False
+    remove_bg: bool = True
 
 
 class ArenaClientRequest(BaseModel):
@@ -1025,6 +1027,8 @@ async def api_fighter_from_photo(req: FighterPhotoRequest) -> Dict[str, Any]:
             fighter_engine.generate_fighter_from_photo_sync,
             req.image_data,
             existing.get("fighter_name", "FIGHTER"),
+            req.user_cropped,
+            req.remove_bg,
         )
         return res
     except Exception as exc:

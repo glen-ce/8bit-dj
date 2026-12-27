@@ -171,10 +171,10 @@
       g.fillRect(cx + 12 * scale, cy - 8 * scale - bob, 4 * scale, 4 * scale);
     }
 
-    // Head
-    const headSize = 18 * scale;
+    // Head (Bigger NBA-Jam proportions!)
+    const headSize = (fighter.head_mode === 'photo_head' ? 23 : 19) * scale;
     const hx = cx - headSize / 2;
-    const hy = cy - 23 * scale - bob;
+    const hy = cy - (fighter.head_mode === 'photo_head' ? 26 : 23) * scale - bob;
 
     if (fighter.head_mode === 'photo_head' && fighter.photo_head_b64) {
       if (photoPreviewSrc !== fighter.photo_head_b64) {
@@ -183,36 +183,30 @@
         photoPreviewImg.src = fighter.photo_head_b64;
       }
       if (photoPreviewImg && photoPreviewImg.complete && photoPreviewImg.naturalWidth > 0) {
-        g.drawImage(photoPreviewImg, hx, hy, headSize, headSize);
+        g.imageSmoothingEnabled = false;
+        g.drawImage(photoPreviewImg, Math.round(hx), Math.round(hy), Math.round(headSize), Math.round(headSize));
         return;
       }
     }
 
-    if (fighter.head_mode === 'ai_avatar' && Array.isArray(cfg.ai_head_matrix)) {
-      const px = headSize / 16;
-      const cmap = { 1: '#0b0718', 2: skinColor, 3: hairColor, 4: '#ffffff', 5: accentColor };
-      for (let r = 0; r < 16; r++) {
-        const row = cfg.ai_head_matrix[r];
-        if (!Array.isArray(row)) continue;
-        for (let col = 0; col < 16; col++) {
-          const v = row[col];
-          if (!v || !cmap[v]) continue;
-          g.fillStyle = cmap[v];
-          g.fillRect(Math.floor(hx + col * px), Math.floor(hy + r * px), Math.ceil(px), Math.ceil(px));
-        }
-      }
-      return;
-    }
-
-    // Manual Head
+    // Crisp SNES-style trait head (used for both Manual & AI 8-Bit Avatar modes!)
     const s = headSize / 16;
     g.fillStyle = '#0b0718';
     g.fillRect(hx + 2 * s, hy + 2 * s, 12 * s, 12 * s);
     g.fillStyle = skinColor;
     g.fillRect(hx + 3 * s, hy + 3 * s, 10 * s, 10 * s);
+    // Subtle cheek/forehead highlight
+    g.fillStyle = 'rgba(255,255,255,0.18)';
+    g.fillRect(hx + 4 * s, hy + 4 * s, 4 * s, 2 * s);
     g.fillStyle = hairColor;
     const hs = cfg.hair_style || 'spiky';
-    if (hs === 'spiky') {
+    if (hs === 'bald') {
+      g.fillStyle = 'rgba(255,255,255,0.45)';
+      g.fillRect(hx + 5 * s, hy + 3.5 * s, 4 * s, 1.5 * s);
+    } else if (hs === 'short') {
+      g.fillRect(hx + 2 * s, hy + 1.5 * s, 12 * s, 3 * s);
+      g.fillRect(hx + 2 * s, hy + 3 * s, 2 * s, 3 * s);
+    } else if (hs === 'spiky') {
       g.fillRect(hx + 2 * s, hy + 1 * s, 12 * s, 4 * s);
       g.fillRect(hx + 3 * s, hy - 1 * s, 3 * s, 3 * s);
       g.fillRect(hx + 7 * s, hy - 2 * s, 3 * s, 4 * s);
@@ -247,10 +241,30 @@
     }
     if (hs !== 'helmet') {
       g.fillStyle = '#ffffff';
-      g.fillRect(hx + 8 * s, hy + 6 * s, 3 * s, 3 * s);
+      g.fillRect(hx + 7 * s, hy + 6 * s, 3 * s, 3 * s);
+      g.fillRect(hx + 11 * s, hy + 6 * s, 2 * s, 3 * s);
       g.fillStyle = '#0b0718';
-      g.fillRect(hx + 9 * s, hy + 7 * s, 2 * s, 2 * s);
-      g.fillRect(hx + 8 * s, hy + 11 * s, 3 * s, 1 * s);
+      g.fillRect(hx + 8 * s, hy + 7 * s, 2 * s, 2 * s);
+      g.fillRect(hx + 11.5 * s, hy + 7 * s, 1.5 * s, 2 * s);
+      // Glasses!
+      if (cfg.has_glasses) {
+        g.fillStyle = '#111827';
+        g.fillRect(hx + 6 * s, hy + 5.5 * s, 4.5 * s, 1 * s);
+        g.fillRect(hx + 6 * s, hy + 9 * s, 4.5 * s, 1 * s);
+        g.fillRect(hx + 6 * s, hy + 5.5 * s, 1 * s, 4 * s);
+        g.fillRect(hx + 10 * s, hy + 5.5 * s, 1 * s, 4 * s);
+        g.fillRect(hx + 10.5 * s, hy + 6.5 * s, 3 * s, 1 * s);
+        g.fillStyle = 'rgba(0, 245, 212, 0.38)';
+        g.fillRect(hx + 7 * s, hy + 6.5 * s, 3 * s, 2.5 * s);
+      }
+      // Beard!
+      if (cfg.has_beard) {
+        g.fillStyle = hairColor;
+        g.fillRect(hx + 4 * s, hy + 10.5 * s, 8 * s, 3 * s);
+        g.fillRect(hx + 6 * s, hy + 9.5 * s, 6 * s, 1.5 * s);
+      }
+      g.fillStyle = '#ffffff';
+      g.fillRect(hx + 8 * s, hy + 11 * s, 3.5 * s, 1.2 * s);
     }
   }
 
@@ -285,6 +299,17 @@
     if (hairSel) hairSel.value = cfg.hair_style || 'spiky';
     if (wepSel) wepSel.value = cfg.weapon || 'gloves';
     if (spSel) spSel.value = cfg.special_move || 'fireball';
+
+    const glBtn = document.getElementById('toggleGlassesBtn');
+    const bdBtn = document.getElementById('toggleBeardBtn');
+    if (glBtn) {
+      glBtn.textContent = cfg.has_glasses ? 'GLASSES: ON' : 'GLASSES: OFF';
+      glBtn.className = `retro-btn py-1.5 text-[7px] ${cfg.has_glasses ? 'bg-[#00f5d4] text-black' : 'bg-[#1b113a] text-gray-300'}`;
+    }
+    if (bdBtn) {
+      bdBtn.textContent = cfg.has_beard ? 'BEARD: ON' : 'BEARD: OFF';
+      bdBtn.className = `retro-btn py-1.5 text-[7px] ${cfg.has_beard ? 'bg-[#00f5d4] text-black' : 'bg-[#1b113a] text-gray-300'}`;
+    }
 
     const hm = myFighter.head_mode || 'manual';
     const bM = document.getElementById('headModeBtnManual');
@@ -350,12 +375,21 @@
     refreshCreatorUi();
   };
 
+  window.toggleCreatorTrait = function (key) {
+    if (!myFighter) return;
+    myFighter.config = myFighter.config || {};
+    myFighter.config[key] = !myFighter.config[key];
+    refreshCreatorUi();
+  };
+
   window.randomizeFighter = function () {
     if (!myFighter) return;
     const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
     myFighter.config = myFighter.config || {};
     myFighter.config.body_style = pick(['brawler', 'ninja', 'mecha', 'wizard']);
-    myFighter.config.hair_style = pick(['spiky', 'mohawk', 'bob', 'afro', 'cap', 'helmet', 'bandana', 'crown']);
+    myFighter.config.hair_style = pick(['bald', 'short', 'spiky', 'mohawk', 'bob', 'afro', 'cap', 'helmet', 'bandana', 'crown']);
+    myFighter.config.has_glasses = Math.random() < 0.3;
+    myFighter.config.has_beard = Math.random() < 0.25;
     myFighter.config.weapon = pick(['gloves', 'katana', 'laser', 'hammer', 'mic', 'none']);
     myFighter.config.special_move = pick(['fireball', 'uppercut_dash', 'ground_slam', 'sonic_wave']);
     myFighter.config.skin_color = pick(SKIN_SWATCHES);
@@ -365,43 +399,156 @@
     refreshCreatorUi();
   };
 
-  window.handleFighterPhotoUpload = async function (e) {
+  // ---- Interactive Drag-to-Pan + Zoom Face Cropper ----
+  let cropImg = null;
+  let cropZoom = 1.4;
+  let cropOffX = 0;
+  let cropOffY = 0;
+  let cropDragging = false;
+  let cropDragStartX = 0;
+  let cropDragStartY = 0;
+  let cropStartOffX = 0;
+  let cropStartOffY = 0;
+  let cropUserMoved = false;
+
+  function drawCropCanvas() {
+    const c = document.getElementById('photoCropCanvas');
+    if (!c || !cropImg) return;
+    const g = c.getContext('2d');
+    const size = c.width;
+    g.clearRect(0, 0, size, size);
+    g.fillStyle = '#090518';
+    g.fillRect(0, 0, size, size);
+
+    const baseScale = Math.max(size / cropImg.width, size / cropImg.height);
+    const drawW = cropImg.width * baseScale * cropZoom;
+    const drawH = cropImg.height * baseScale * cropZoom;
+    const dx = (size - drawW) / 2 + cropOffX;
+    const dy = (size - drawH) / 2 + cropOffY;
+    g.drawImage(cropImg, dx, dy, drawW, drawH);
+
+    // Dim area outside the head oval guide
+    g.save();
+    g.fillStyle = 'rgba(9, 5, 24, 0.55)';
+    g.beginPath();
+    g.rect(0, 0, size, size);
+    g.ellipse(size / 2, size / 2, size * 0.39, size * 0.43, 0, 0, Math.PI * 2, true);
+    g.fill('evenodd');
+    g.strokeStyle = '#00f5d4';
+    g.lineWidth = 3;
+    g.setLineDash([6, 4]);
+    g.beginPath();
+    g.ellipse(size / 2, size / 2, size * 0.39, size * 0.43, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+  }
+
+  function bindCropperGestures() {
+    const c = document.getElementById('photoCropCanvas');
+    if (!c || c._cropBound) return;
+    c._cropBound = true;
+    c.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      cropDragging = true;
+      cropUserMoved = true;
+      cropDragStartX = e.clientX;
+      cropDragStartY = e.clientY;
+      cropStartOffX = cropOffX;
+      cropStartOffY = cropOffY;
+      try { c.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (!cropDragging) return;
+      cropOffX = cropStartOffX + (e.clientX - cropDragStartX);
+      cropOffY = cropStartOffY + (e.clientY - cropDragStartY);
+      drawCropCanvas();
+    });
+    const endDrag = () => { cropDragging = false; };
+    c.addEventListener('pointerup', endDrag);
+    c.addEventListener('pointercancel', endDrag);
+  }
+
+  window.updatePhotoCropZoom = function (val) {
+    cropZoom = Math.max(1, Math.min(3.5, Number(val) || 1.4));
+    cropUserMoved = true;
+    const lbl = document.getElementById('photoCropZoomLbl');
+    if (lbl) lbl.textContent = `${cropZoom.toFixed(1)}x`;
+    drawCropCanvas();
+  };
+
+  window.cancelPhotoCrop = function () {
+    cropImg = null;
+    const panel = document.getElementById('photoCropperPanel');
+    if (panel) panel.classList.add('hidden');
+  };
+
+  window.handleFighterPhotoUpload = function (e) {
     const file = e.target && e.target.files && e.target.files[0];
     if (!file || !myFighter) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        cropImg = img;
+        cropZoom = 1.4;
+        cropOffX = 0;
+        cropOffY = 18; // slightly bias upward toward head/face
+        cropUserMoved = false;
+        const slider = document.getElementById('photoCropZoom');
+        const lbl = document.getElementById('photoCropZoomLbl');
+        if (slider) slider.value = '1.4';
+        if (lbl) lbl.textContent = '1.4x';
+        const panel = document.getElementById('photoCropperPanel');
+        if (panel) panel.classList.remove('hidden');
+        bindCropperGestures();
+        drawCropCanvas();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+    if (e.target) e.target.value = '';
+  };
+
+  window.applyPhotoCrop = async function () {
+    if (!cropImg || !myFighter) return;
+    const btn = document.getElementById('applyPhotoCropBtn');
     const statusEl = document.getElementById('creatorPhotoStatus');
+    const removeBg = !!(document.getElementById('photoRemoveBgCheck') && document.getElementById('photoRemoveBgCheck').checked);
+
+    if (btn) { btn.textContent = 'CUTTING...'; btn.disabled = true; }
     if (statusEl) {
-      statusEl.textContent = 'PIXELATING SELFIE & GENERATING AI 8-BIT AVATAR...';
+      statusEl.textContent = 'REMOVING BACKGROUND & MATCHING 8-BIT TRAITS...';
       statusEl.classList.remove('hidden');
     }
 
     try {
-      // Crop square + downscale client-side to 320x320 JPEG (<45KB) so uploads are instant even over 5G
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = new Image();
-          img.onload = () => {
-            const side = Math.min(img.width, img.height);
-            const sx = (img.width - side) / 2;
-            const sy = (img.height - side) / 3; // slightly favor upper center for faces
-            const c = document.createElement('canvas');
-            c.width = 320;
-            c.height = 320;
-            const g = c.getContext('2d');
-            g.drawImage(img, sx, Math.max(0, sy), side, side, 0, 0, 320, 320);
-            resolve(c.toDataURL('image/jpeg', 0.85));
-          };
-          img.onerror = reject;
-          img.src = reader.result;
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
+      // Export clean 360x360 JPEG matching the exact user pan/zoom crop
+      const outSize = 360;
+      const previewSize = 220;
+      const c = document.createElement('canvas');
+      c.width = outSize;
+      c.height = outSize;
+      const g = c.getContext('2d');
+      const ratio = outSize / previewSize;
+      const baseScale = Math.max(previewSize / cropImg.width, previewSize / cropImg.height);
+      const drawW = cropImg.width * baseScale * cropZoom * ratio;
+      const drawH = cropImg.height * baseScale * cropZoom * ratio;
+      const dx = (outSize - drawW) / 2 + cropOffX * ratio;
+      const dy = (outSize - drawH) / 2 + cropOffY * ratio;
+      g.fillStyle = '#090518';
+      g.fillRect(0, 0, outSize, outSize);
+      g.drawImage(cropImg, dx, dy, drawW, drawH);
+      const dataUrl = c.toDataURL('image/jpeg', 0.90);
 
       const res = await fetch('/api/fighter/from-photo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: CLIENT_ID, image_data: dataUrl }),
+        body: JSON.stringify({
+          client_id: CLIENT_ID,
+          image_data: dataUrl,
+          user_cropped: cropUserMoved,
+          remove_bg: removeBg,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -409,6 +556,7 @@
       }
 
       myFighter.photo_head_b64 = data.photo_head_b64 || '';
+      photoPreviewSrc = ''; // force fresh Image decode
       if (data.ai_config) {
         myFighter.config = { ...(myFighter.config || {}), ...data.ai_config };
       }
@@ -416,19 +564,20 @@
         myFighter.fighter_name = data.suggested_name;
       }
       myFighter.head_mode = 'photo_head';
+      window.cancelPhotoCrop();
       refreshCreatorUi();
 
       if (statusEl) {
         statusEl.textContent = data.ai_source && data.ai_source.startsWith('gemini')
-          ? 'READY! TOGGLE [SELFIE HEAD] OR [AI 8-BIT] BELOW!'
-          : 'PIXEL SELFIE READY! (OFFLINE MODE — AI AVATAR USED COLOR MATCH)';
+          ? 'HEAD CUT OUT! TOGGLE [SELFIE HEAD] OR [AI 8-BIT] BELOW!'
+          : 'HEAD CUT OUT! TAP SAVE FIGHTER WHEN READY!';
       }
-      showToast('PHOTO FIGHTER READY! TAP SAVE FIGHTER!');
+      showToast('HEAD CUTOUT READY! TAP SAVE FIGHTER!');
     } catch (err) {
       if (statusEl) statusEl.textContent = 'PHOTO FAILED — TRY ANOTHER IMAGE.';
       showToast('PHOTO PROCESSING FAILED', true);
     } finally {
-      if (e.target) e.target.value = '';
+      if (btn) { btn.textContent = 'CUT OUT HEAD!'; btn.disabled = false; }
     }
   };
 

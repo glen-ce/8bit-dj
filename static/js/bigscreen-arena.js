@@ -253,7 +253,13 @@
     const hs = cfg.hair_style || 'spiky';
     targetCtx.fillStyle = hc;
 
-    if (hs === 'spiky') {
+    if (hs === 'bald') {
+      targetCtx.fillStyle = 'rgba(255,255,255,0.45)';
+      targetCtx.fillRect(Math.floor(x + 5 * s), Math.floor(y + 3.5 * s), Math.ceil(4 * s), Math.ceil(1.5 * s));
+    } else if (hs === 'short') {
+      targetCtx.fillRect(Math.floor(x + 2 * s), Math.floor(y + 1.5 * s), Math.ceil(12 * s), Math.ceil(3 * s));
+      targetCtx.fillRect(rw(2, 2), Math.floor(y + 3 * s), Math.ceil(2 * s), Math.ceil(3 * s));
+    } else if (hs === 'spiky') {
       targetCtx.fillRect(Math.floor(x + 2 * s), Math.floor(y + 1 * s), Math.ceil(12 * s), Math.ceil(4 * s));
       targetCtx.fillRect(Math.floor(x + 3 * s), Math.floor(y - 1 * s), Math.ceil(3 * s), Math.ceil(3 * s));
       targetCtx.fillRect(Math.floor(x + 7 * s), Math.floor(y - 2 * s), Math.ceil(3 * s), Math.ceil(4 * s));
@@ -289,12 +295,27 @@
       targetCtx.fillRect(Math.floor(x + 11 * s), Math.floor(y - 3 * s), Math.ceil(2 * s), Math.ceil(2 * s));
     }
 
-    // Eyes (unless wearing helmet visor)
+    // Eyes, Glasses & Beard (unless wearing helmet visor)
     if (hs !== 'helmet') {
       targetCtx.fillStyle = '#ffffff';
       targetCtx.fillRect(rw(8, 3), Math.floor(y + 6 * s), Math.ceil(3 * s), Math.ceil(3 * s));
       targetCtx.fillStyle = '#0b0718';
       targetCtx.fillRect(rw(9, 2), Math.floor(y + 7 * s), Math.ceil(2 * s), Math.ceil(2 * s));
+
+      if (cfg.has_glasses) {
+        targetCtx.fillStyle = '#111827';
+        targetCtx.fillRect(rw(7, 5), Math.floor(y + 5.5 * s), Math.ceil(5 * s), Math.ceil(1 * s));
+        targetCtx.fillRect(rw(7, 5), Math.floor(y + 9 * s), Math.ceil(5 * s), Math.ceil(1 * s));
+        targetCtx.fillRect(rw(7, 1), Math.floor(y + 5.5 * s), Math.ceil(1 * s), Math.ceil(4 * s));
+        targetCtx.fillRect(rw(11, 1), Math.floor(y + 5.5 * s), Math.ceil(1 * s), Math.ceil(4 * s));
+        targetCtx.fillStyle = 'rgba(0, 245, 212, 0.38)';
+        targetCtx.fillRect(rw(8, 3), Math.floor(y + 6.5 * s), Math.ceil(3 * s), Math.ceil(2.5 * s));
+      }
+
+      if (cfg.has_beard) {
+        targetCtx.fillStyle = hc;
+        targetCtx.fillRect(Math.floor(x + 4 * s), Math.floor(y + 10.5 * s), Math.ceil(8 * s), Math.ceil(3 * s));
+      }
 
       // Mouth expression
       targetCtx.fillStyle = isHurt ? '#ef4444' : '#0b0718';
@@ -422,25 +443,25 @@
       ctx.fillRect(tipX + 1, armY, 2, 5);
     }
 
-    // 4. Head (Pixelated Selfie Head, AI 16x16 Head, OR Manual Head)
-    const headSize = 18;
+    // 4. Head (Bigger NBA-Jam Pixelated Selfie Head, Bot Pixel Matrix, OR Trait-Rendered 8-Bit Head)
+    const isSelfieHead = f.head_mode === 'photo_head' && !!f.photo_head_b64;
+    const headSize = isSelfieHead ? 23 : 19;
     const headX = cx - headSize / 2;
-    const headY = cy - 21 - bob;
-    const photoImg = (f.head_mode === 'photo_head' && f.photo_head_b64)
-      ? getCachedPhotoImg(f.photo_head_b64)
-      : null;
+    const headY = cy - (isSelfieHead ? 25 : 22) - bob;
+    const photoImg = isSelfieHead ? getCachedPhotoImg(f.photo_head_b64) : null;
 
     if (photoImg) {
       ctx.save();
+      ctx.imageSmoothingEnabled = false;
       if (flipX) {
-        ctx.translate(headX + headSize, headY);
+        ctx.translate(Math.round(headX + headSize), Math.round(headY));
         ctx.scale(-1, 1);
         ctx.drawImage(photoImg, 0, 0, headSize, headSize);
       } else {
-        ctx.drawImage(photoImg, headX, headY, headSize, headSize);
+        ctx.drawImage(photoImg, Math.round(headX), Math.round(headY), headSize, headSize);
       }
       ctx.restore();
-    } else if (f.head_mode === 'ai_avatar' && cfg.ai_head_matrix) {
+    } else if (f.is_bot && f.head_mode === 'ai_avatar' && cfg.ai_head_matrix) {
       drawHeadMatrix(ctx, cfg.ai_head_matrix, headX, headY, headSize, cfg, flipX);
     } else {
       drawManualHead(ctx, headX, headY, headSize, cfg, flipX, f.hitstunFrames > 0, f.attackFrames > 0);

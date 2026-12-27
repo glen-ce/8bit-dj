@@ -17,7 +17,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 from pydantic import BaseModel, Field
 
 import database
@@ -33,7 +33,7 @@ except ImportError:
 
 
 BODY_STYLES = ["brawler", "ninja", "mecha", "wizard"]
-HAIR_STYLES = ["spiky", "mohawk", "bob", "afro", "cap", "helmet", "bandana", "crown"]
+HAIR_STYLES = ["bald", "short", "spiky", "mohawk", "bob", "afro", "cap", "helmet", "bandana", "crown"]
 WEAPONS = ["gloves", "katana", "laser", "hammer", "mic", "none"]
 SPECIAL_MOVES = [
     {"id": "fireball", "label": "PIXEL FIREBALL", "desc": "Hurls a blazing 8-bit energy orb"},
@@ -231,22 +231,23 @@ class PhotoFighterSchema(BaseModel):
     fighter_name: str = Field(
         description="Fun, punchy 8-bit arcade fighter nickname inspired by the person's look/vibe (max 14 chars, uppercase letters/numbers/underscores)"
     )
+    head_box: List[int] = Field(
+        description=(
+            "Tight bounding box around ONLY the person's head (top of head/hair to bottom of chin, ear to ear — "
+            "excluding shoulders and wall background) as [ymin, xmin, ymax, xmax] normalized 0 to 1000. "
+            "Example: [120, 260, 620, 740]."
+        )
+    )
     skin_color: str = Field(description="Hex skin tone sampled from the face in the photo, e.g. '#f0c8a0'")
     hair_color: str = Field(description="Hex hair or hat color sampled from the photo, e.g. '#3b2416'")
     primary_color: str = Field(description="Hex shirt/jacket/outfit primary color from the photo (vibrant retro tone)")
     accent_color: str = Field(description="Contrasting bright neon hex accent color, e.g. '#00f5d4' or '#facc15'")
     body_style: str = Field(description="One of: 'brawler', 'ninja', 'mecha', 'wizard'")
-    hair_style: str = Field(description="One of: 'spiky', 'mohawk', 'bob', 'afro', 'cap', 'helmet', 'bandana', 'crown'")
+    hair_style: str = Field(description="Closest match from: 'bald', 'short', 'spiky', 'mohawk', 'bob', 'afro', 'cap', 'helmet', 'bandana', 'crown'")
+    has_glasses: bool = Field(description="True if the person is wearing glasses or sunglasses")
+    has_beard: bool = Field(description="True if the person has a noticeable beard or mustache")
     weapon: str = Field(description="One of: 'gloves', 'katana', 'laser', 'hammer', 'mic', 'none'")
     special_move: str = Field(description="One of: 'fireball', 'uppercut_dash', 'ground_slam', 'sonic_wave'")
-    head_rows_ascii: List[str] = Field(
-        description=(
-            "Exactly 16 strings, each exactly 16 characters long, depicting a recognizable 8-bit pixel portrait "
-            "of the person's head/face/hair/glasses/beard from the photo. Use ONLY characters: "
-            "'.' (transparent), '1' (dark outline/pupils), '2' (skin_color), '3' (hair_color/beard/hat), "
-            "'4' (white eyes/glasses shine/teeth), '5' (accent_color/glasses frame/mouth/bandana)."
-        )
-    )
 
 
 def _sanitize_hex(val: Any, fallback: str) -> str:
@@ -294,6 +295,8 @@ def sanitize_fighter_config(raw: Dict[str, Any], seed_key: str = "default") -> D
     cfg: Dict[str, Any] = {
         "body_style": body_style,
         "hair_style": hair_style,
+        "has_glasses": bool(raw.get("has_glasses", False)),
+        "has_beard": bool(raw.get("has_beard", False)),
         "weapon": weapon,
         "special_move": special_move,
         "skin_color": _sanitize_hex(raw.get("skin_color"), SKIN_PALETTE[h % 5]),
@@ -354,26 +357,185 @@ def _sample_region_hex(img_rgb: Image.Image, box_frac: Tuple[float, float, float
     return _rgb_to_hex((r, g, b))
 
 
-def build_pixelated_selfie_head(img_rgb: Image.Image) -> str:
+def _crop_to_head_box(img_rgb: Image.Image, head_box: Optional[List[int]]) -> Image.Image:
+    """Crops `img_rgb` tightly to a square around Gemini's normalized [ymin, xmin, ymax, xmax] head box."""
+    if not head_box or len(head_box) != 4:
+        return img_rgb
+    try:
+        ymin, xmin, ymax, xmax = [max(0, min(1000, int(v))) for v in head_box]
+    except Exception:
+        return img_rgb
+    if ymax <= ymin + 60 or xmax <= xmin + 60:
+        return img_rgb
+
+    w, h = img_rgb.size
+    x0 = (xmin / 1000.0) * w
+    y0 = (ymin / 1000.0) * h
+    x1 = (xmax / 1000.0) * w
+    y1 = (ymax / 1000.0) * h
+
+    bw = x1 - x0
+    bh = y1 - y0
+    side = max(bw, bh) * 1.16  # slight 8% breathing room per side so hair/chin aren't clipped
+    cx = (x0 + x1) / 2.0
+    cy = (y0 + y1) / 2.0
+
+    left = max(0, int(round(cx - side / 2.0)))
+    top = max(0, int(round(cy - side / 2.0)))
+    right = min(w, int(round(cx + side / 2.0)))
+    bottom = min(h, int(round(cy + side / 2.0)))
+    if (right - left) < 24 or (bottom - top) < 24:
+        return img_rgb
+    return img_rgb.crop((left, top, right, bottom))
+
+
+def build_pixelated_selfie_head(img_rgb: Image.Image, remove_bg: bool = True) -> str:
     """
-    Converts a square portrait photo into a crisp 24x24 16-color NBA-Jam-style
-    pixel-art head PNG with transparent rounded corners and a 1px dark retro outline.
+    Converts a portrait photo into a crisp, high-contrast 48x48 NBA-Jam-style
+    pixel-art head cutout PNG with:
+    - Contrast, saturation & sharpness boost so facial features pop on TV
+    - Edge-connected background flood-fill removal (strips uniform walls/backgrounds cleanly)
+    - Soft chin/head oval framing so shoulders don't stick out as blocky corners
+    - Crisp 2px dark retro cutout outline following the exact head silhouette
     100% offline-safe via Pillow.
     """
-    sq = ImageOps.fit(img_rgb, (24, 24), method=Image.Resampling.BILINEAR)
-    # Quantize to 16 crisp retro colors without dithering
-    pal = sq.quantize(colors=16, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    rgba = pal.convert("RGBA")
+    SIZE = 48
+    sq = ImageOps.fit(img_rgb, (SIZE, SIZE), method=Image.Resampling.LANCZOS)
 
-    # Rounded retro head mask + crisp 1px dark outline
-    mask = Image.new("L", (24, 24), 0)
-    mdraw = ImageDraw.Draw(mask)
-    mdraw.rounded_rectangle([1, 1, 22, 22], radius=6, fill=255)
+    # Punch up contrast, color & crispness so faces don't look washed out when pixelated
+    sq = ImageEnhance.Contrast(sq).enhance(1.22)
+    sq = ImageEnhance.Color(sq).enhance(1.24)
+    sq = ImageEnhance.Sharpness(sq).enhance(1.40)
 
-    out = Image.new("RGBA", (24, 24), (0, 0, 0, 0))
-    odraw = ImageDraw.Draw(out)
-    odraw.rounded_rectangle([0, 0, 23, 23], radius=7, fill=(10, 6, 24, 255))
-    out.paste(rgba, (0, 0), mask)
+    # Quantize to 40 crisp retro colors (plenty for recognizable faces while staying retro)
+    pal = sq.quantize(colors=40, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    rgb = pal.convert("RGB")
+    px = rgb.load()
+
+    # Build alpha mask: start with an anatomical head oval (keeps chin/ears, trims shoulder corners)
+    alpha = [[False] * SIZE for _ in range(SIZE)]
+    cx = (SIZE - 1) / 2.0
+    cy = (SIZE - 1) / 2.0
+    rx = SIZE * 0.44
+    ry = SIZE * 0.47
+    for y in range(SIZE):
+        for x in range(SIZE):
+            nx = (x - cx) / rx
+            ny = (y - cy) / ry
+            if (nx * nx + ny * ny) <= 1.0:
+                alpha[y][x] = True
+
+    if remove_bg:
+        # Sample background colors from corners & upper edges
+        border_samples: List[Tuple[int, int, int]] = []
+        for x in range(SIZE):
+            border_samples.append(px[x, 0])
+            border_samples.append(px[x, 1])
+        for y in range(0, int(SIZE * 0.78)):
+            border_samples.append(px[0, y])
+            border_samples.append(px[SIZE - 1, y])
+        for x in list(range(0, 8)) + list(range(SIZE - 8, SIZE)):
+            border_samples.append(px[x, SIZE - 1])
+
+        def _color_dist(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> float:
+            dr = a[0] - b[0]
+            dg = a[1] - b[1]
+            db = a[2] - b[2]
+            return (dr * dr + dg * dg + db * db) ** 0.5
+
+        # Find dominant border seed colors (cluster up to 3 border colors)
+        seeds: List[Tuple[int, int, int]] = []
+        for col in border_samples:
+            if not any(_color_dist(col, s) < 28 for s in seeds):
+                seeds.append(col)
+                if len(seeds) >= 4:
+                    break
+
+        # BFS flood-fill from image border through pixels matching border background colors,
+        # while protecting the inner face core (so glasses/pale forehead never get erased)
+        visited = [[False] * SIZE for _ in range(SIZE)]
+        bg_mask = [[False] * SIZE for _ in range(SIZE)]
+        queue: List[Tuple[int, int]] = []
+        for x in range(SIZE):
+            queue.append((x, 0))
+            queue.append((x, SIZE - 1))
+        for y in range(1, SIZE - 1):
+            queue.append((0, y))
+            queue.append((SIZE - 1, y))
+
+        for qx, qy in queue:
+            visited[qy][qx] = True
+
+        head_idx = 0
+        while head_idx < len(queue):
+            x, y = queue[head_idx]
+            head_idx += 1
+
+            # Never flood-erase the central face core
+            fnx = (x - cx) / (SIZE * 0.23)
+            fny = (y - (cy + 1.5)) / (SIZE * 0.25)
+            if (fnx * fnx + fny * fny) <= 1.0:
+                continue
+
+            cur_col = px[x, y]
+            # Check similarity to border seeds (tolerance 42 catches shaded grey/white walls cleanly)
+            if any(_color_dist(cur_col, s) <= 42 for s in seeds):
+                bg_mask[y][x] = True
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx_i, ny_i = x + dx, y + dy
+                    if 0 <= nx_i < SIZE and 0 <= ny_i < SIZE and not visited[ny_i][nx_i]:
+                        if _color_dist(px[nx_i, ny_i], cur_col) <= 34 or any(_color_dist(px[nx_i, ny_i], s) <= 38 for s in seeds):
+                            visited[ny_i][nx_i] = True
+                            queue.append((nx_i, ny_i))
+
+        # Apply bg_mask only if it leaves a solid head (>28% of canvas pixels kept)
+        kept = sum(1 for y in range(SIZE) for x in range(SIZE) if alpha[y][x] and not bg_mask[y][x])
+        if kept > int(SIZE * SIZE * 0.24):
+            for y in range(SIZE):
+                for x in range(SIZE):
+                    if bg_mask[y][x]:
+                        alpha[y][x] = False
+
+    # Compose final RGBA with crisp 1-2px dark retro outline hugging the head silhouette
+    out = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    opx = out.load()
+
+    # Pass 1: Silhouette outline (dark arcade border around every opaque head pixel)
+    for y in range(SIZE):
+        for x in range(SIZE):
+            if alpha[y][x]:
+                continue
+            near = False
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    nx_i, ny_i = x + dx, y + dy
+                    if 0 <= nx_i < SIZE and 0 <= ny_i < SIZE and alpha[ny_i][nx_i]:
+                        near = True
+                        break
+                if near:
+                    break
+            if near:
+                opx[x, y] = (11, 7, 24, 255)
+
+    # Pass 2: Head pixels
+    for y in range(SIZE):
+        for x in range(SIZE):
+            if alpha[y][x]:
+                r, g, b = px[x, y]
+                opx[x, y] = (r, g, b, 255)
+
+    # Trim tightly to non-transparent bounding box & center back onto 48x48 so the head fills the frame!
+    bbox = out.getbbox()
+    if bbox:
+        cropped_head = out.crop(bbox)
+        cw, ch = cropped_head.size
+        scale = min((SIZE - 2) / max(1, cw), (SIZE - 2) / max(1, ch))
+        nw = max(1, int(round(cw * scale)))
+        nh = max(1, int(round(ch * scale)))
+        resized = cropped_head.resize((nw, nh), Image.Resampling.NEAREST)
+        centered = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+        centered.paste(resized, ((SIZE - nw) // 2, (SIZE - nh) // 2), resized)
+        out = centered
 
     buf = io.BytesIO()
     out.save(buf, format="PNG", optimize=True)
@@ -396,20 +558,23 @@ def _decode_image_data_url(image_data: str) -> Image.Image:
 def generate_fighter_from_photo_sync(
     image_data: str,
     fallback_name: str = "FIGHTER",
+    user_cropped: bool = False,
+    remove_bg: bool = True,
 ) -> Dict[str, Any]:
     """
     Produces BOTH:
-    - `photo_head_b64`: Instant 24x24 pixelated selfie head (always succeeds offline)
-    - `ai_config` + `suggested_name` + `ai_source`: Gemini 2.5 Flash 8-bit avatar
-      (or deterministic color-sampled fallback if offline/no API key).
+    - `photo_head_b64`: Crisp 48x48 NBA-Jam head cutout (auto-cropped via Gemini `head_box`
+      unless user already manually zoomed/cropped, plus background wall removal!)
+    - `ai_config` + `suggested_name` + `ai_source`: Gemini 2.5 Flash extracted facial traits
+      (glasses, beard, hair style, skin/hair/outfit palette, fighter nickname, special move)
+      with offline color-sampled fallback.
     """
     img_rgb = _decode_image_data_url(image_data)
-    photo_head_b64 = build_pixelated_selfie_head(img_rgb)
 
     # Sample reasonable fallback colors directly from the photo
-    sampled_skin = _sample_region_hex(img_rgb, (0.32, 0.36, 0.68, 0.68), "#f0c8a0")
-    sampled_hair = _sample_region_hex(img_rgb, (0.25, 0.05, 0.75, 0.25), "#2d1f18")
-    sampled_primary = _sample_region_hex(img_rgb, (0.2, 0.78, 0.8, 0.98), "#ff2a85")
+    sampled_skin = _sample_region_hex(img_rgb, (0.34, 0.36, 0.66, 0.66), "#f0c8a0")
+    sampled_hair = _sample_region_hex(img_rgb, (0.28, 0.08, 0.72, 0.24), "#2d1f18")
+    sampled_primary = _sample_region_hex(img_rgb, (0.2, 0.80, 0.8, 0.98), "#ff2a85")
 
     fallback_cfg = sanitize_fighter_config(
         {
@@ -423,24 +588,28 @@ def generate_fighter_from_photo_sync(
     )
 
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    head_crop_img = img_rgb
+    ai_cfg = fallback_cfg
+    suggested_name = fallback_name
+    ai_source = "offline_pixel"
+
     if HAS_GENAI and api_key:
         try:
-            # Resize to compact 320x320 JPEG for fast Gemini multimodal inference
-            thumb = ImageOps.fit(img_rgb, (320, 320), method=Image.Resampling.BILINEAR)
+            thumb = ImageOps.fit(img_rgb, (384, 384), method=Image.Resampling.BILINEAR)
             jbuf = io.BytesIO()
-            thumb.save(jbuf, format="JPEG", quality=82)
+            thumb.save(jbuf, format="JPEG", quality=85)
             jpeg_bytes = jbuf.getvalue()
 
             client = genai.Client(api_key=api_key)
             prompt = (
-                "Turn the person (or object/pet) in this photo into a fun, flattering 8-bit retro arcade "
-                "Super Smash Bros fighter! Sample their skin/hair/hat/shirt colors accurately, pick a fun "
-                "matching arcade fighter nickname, choose matching body_style/hair_style/weapon/special_move, "
-                "and draw a clean, recognizable 16x16 pixel-art portrait of their head (including distinctive "
-                "hair, glasses, beard, hat, or smile) in `head_rows_ascii`."
+                "Analyze the person in this photo to turn them into an 8-bit retro Super Smash Bros fighter! "
+                "1) Return `head_box` as [ymin, xmin, ymax, xmax] (0-1000) tightly framing ONLY their head "
+                "(top of head/hair down to bottom of chin, ear to ear — exclude shoulders and background wall). "
+                "2) Accurately detect their skin_color, hair_color, hair_style (use 'bald' if bald/shaved, 'short' if short hair), "
+                "has_glasses, has_beard, primary_color (vibrant outfit color — avoid dull grey), accent_color, "
+                "body_style, weapon, special_move, and a fun retro arcade fighter_name."
             )
 
-            last_exc: Optional[Exception] = None
             for model_name in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
                 try:
                     resp = client.models.generate_content(
@@ -452,47 +621,44 @@ def generate_fighter_from_photo_sync(
                         config=types.GenerateContentConfig(
                             response_mime_type="application/json",
                             response_schema=PhotoFighterSchema,
-                            temperature=0.65,
+                            temperature=0.4,
                         ),
                     )
                     parsed = PhotoFighterSchema.model_validate_json(resp.text)
-                    ai_matrix = _parse_head_ascii(parsed.head_rows_ascii)
+                    if not user_cropped and parsed.head_box:
+                        head_crop_img = _crop_to_head_box(img_rgb, parsed.head_box)
+
                     ai_cfg = sanitize_fighter_config(
                         {
                             "body_style": parsed.body_style,
                             "hair_style": parsed.hair_style,
+                            "has_glasses": parsed.has_glasses,
+                            "has_beard": parsed.has_beard,
                             "weapon": parsed.weapon,
                             "special_move": parsed.special_move,
                             "skin_color": parsed.skin_color,
                             "hair_color": parsed.hair_color,
                             "primary_color": parsed.primary_color,
                             "accent_color": parsed.accent_color,
-                            "ai_head_matrix": ai_matrix,
                         },
                         parsed.fighter_name,
                     )
                     clean_nick = re.sub(r"[^A-Za-z0-9_ -]", "", parsed.fighter_name).strip()[:14].upper()
-                    return {
-                        "ok": True,
-                        "photo_head_b64": photo_head_b64,
-                        "suggested_name": clean_nick or fallback_name,
-                        "ai_config": ai_cfg,
-                        "ai_source": model_name,
-                    }
+                    suggested_name = clean_nick or fallback_name
+                    ai_source = model_name
+                    break
                 except Exception as exc:
-                    last_exc = exc
                     logger.warning(f"[Fighter Photo AI] {model_name} warning: {exc}")
-            if last_exc:
-                logger.warning(f"[Fighter Photo AI] Falling back to offline pixelation: {last_exc}")
         except Exception as exc:
             logger.warning(f"[Fighter Photo AI] Setup error: {exc}")
 
+    photo_head_b64 = build_pixelated_selfie_head(head_crop_img, remove_bg=remove_bg)
     return {
         "ok": True,
         "photo_head_b64": photo_head_b64,
-        "suggested_name": fallback_name,
-        "ai_config": fallback_cfg,
-        "ai_source": "offline_pixel",
+        "suggested_name": suggested_name,
+        "ai_config": ai_cfg,
+        "ai_source": ai_source,
     }
 
 
