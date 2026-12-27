@@ -431,8 +431,45 @@
         </button>
       </div>
     </section>
+
+    <!-- Row 5: Raspberry Pi System Health, yt-dlp Updater & Safe Power Controls -->
+    <section class="host-panel-pink p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-[10px] text-[#00f5d4] mb-1">SYSTEM HEALTH &amp; SAFE POWER</div>
+        <div id="hostSystemHealthText" class="text-[8px] text-gray-300 leading-relaxed">
+          CHECKING PI VITALS...
+        </div>
+        <div id="hostTunnelHealthText" class="text-[7px] text-amber-300 truncate mt-0.5">
+          TUNNEL: CHECKING...
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+        <button
+          id="updateYtdlpBtn"
+          type="button"
+          onclick="triggerUpdateYtdlp()"
+          class="arcade-btn px-3 py-1.5 bg-[#1b113a] hover:bg-indigo-900 text-[#00f5d4] text-[8px] flex-1 sm:flex-initial"
+        >
+          UPDATE YT-DLP
+        </button>
+        <button
+          type="button"
+          onclick="triggerPiPower('reboot_pi')"
+          class="arcade-btn px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-black text-[8px] flex-1 sm:flex-initial"
+        >
+          REBOOT PI
+        </button>
+        <button
+          type="button"
+          onclick="triggerPiPower('shutdown_pi')"
+          class="arcade-btn px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white text-[8px] flex-1 sm:flex-initial"
+        >
+          SAFE SHUTDOWN
+        </button>
+      </div>
+    </section>
   </div>
 
-  <script src="/static/js/host.js?v=4"></script>
+  <script src="/static/js/host.js?v=5"></script>
 </body>
 </html>

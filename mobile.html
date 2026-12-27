@@ -6,7 +6,7 @@
   <title>8-BIT JUKEBOX // POCKET DJ CONTROLLER</title>
   <script src="/static/vendor/tailwindcss.js"></script>
   <link rel="stylesheet" href="/static/vendor/fonts.css" />
-  <link rel="stylesheet" href="/static/css/mobile.css?v=2" />
+  <link rel="stylesheet" href="/static/css/mobile.css?v=3" />
 </head>
 <body class="min-h-screen pb-24">
   <!-- Top Pocket Header: DJ Identity & Score -->
@@ -45,7 +45,7 @@
     ></div>
 
     <!-- Now Playing Pocket Banner (with AI Stage Title) -->
-    <section class="retro-card-pink p-3.5">
+    <section id="mobileNowPlayingCard" class="retro-card-pink p-3.5">
       <div class="flex items-center justify-between gap-2 mb-1.5">
         <span class="px-2 py-0.5 bg-pink-600 text-white text-[8px]">NOW PLAYING</span>
         <span id="nowPlayingDj" class="text-[8px] text-amber-300 truncate">AUTO-DJ</span>
@@ -62,7 +62,7 @@
     </section>
 
     <!-- Navigation Mode Tabs -->
-    <nav class="grid grid-cols-4 gap-1.5">
+    <nav id="mobileMainNav" class="grid grid-cols-4 gap-1.5">
       <button
         id="tabBtnVote"
         onclick="switchTab('vote')"
@@ -176,6 +176,13 @@
             </div>
             <button
               type="button"
+              onclick="arenaSendTaunt()"
+              class="retro-btn px-2 py-1.5 bg-purple-600 text-white text-[7px]"
+            >
+              TAUNT!
+            </button>
+            <button
+              type="button"
               onclick="arenaLeave()"
               class="retro-btn px-2 py-1.5 bg-red-600 text-white text-[7px]"
             >
@@ -193,7 +200,7 @@
         </div>
 
         <!-- Dual-Thumb Arcade Gamepad -->
-        <div class="retro-card p-3 grid grid-cols-2 gap-3 items-center" style="touch-action: none;">
+        <div id="gamepadControlDeck" class="retro-card p-3 grid grid-cols-2 gap-3 items-center" style="touch-action: none;">
           <!-- Left Thumb: Directional D-Pad -->
           <div class="space-y-2" style="touch-action: none;">
             <div id="padDirZone" class="grid grid-cols-2 gap-2" style="touch-action: none;">
@@ -325,6 +332,26 @@
           <!-- Primary Lobby Buttons -->
           <div id="mobileArenaActions" class="space-y-2">
             <!-- Populated dynamically based on lobby/playing/results state -->
+          </div>
+        </div>
+
+        <!-- Saved Party Fighter Roster (Re-Pick or Fight Friends as CPU Bots!) -->
+        <div class="retro-card p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[9px] text-[#00f5d4]">PARTY FIGHTER ROSTER</span>
+            <button
+              type="button"
+              onclick="loadPartyRoster()"
+              class="retro-btn px-2 py-1 bg-[#1b113a] text-gray-300 text-[7px]"
+            >
+              REFRESH
+            </button>
+          </div>
+          <div class="text-[7px] text-gray-400">
+            PICK A SAVED FIGHTER TO PLAY AS, OR ADD A FRIEND&apos;S SELFIE FIGHTER AS A CPU BOT!
+          </div>
+          <div id="partyRosterList" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+            <div class="text-center text-[7px] text-gray-500 py-3">NO SAVED FIGHTERS YET — CUSTOMIZE YOURS ABOVE!</div>
           </div>
         </div>
       </div>
@@ -475,7 +502,7 @@
     </section>
   </main>
 
-  <script src="/static/js/mobile.js?v=4"></script>
-  <script src="/static/js/mobile-arena.js?v=1"></script>
+  <script src="/static/js/mobile.js?v=5"></script>
+  <script src="/static/js/mobile-arena.js?v=2"></script>
 </body>
 </html>

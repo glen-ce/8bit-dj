@@ -455,6 +455,7 @@
         showToast(`SAVED FIGHTER: ${myFighter.fighter_name}!`);
         creatorOpen = false;
         updateBrawlViewVisibility();
+        window.loadPartyRoster();
       } else {
         showToast('FAILED TO SAVE FIGHTER', true);
       }
@@ -488,11 +489,93 @@
     recomputePadFromPointers();
     postArena('/api/arena/leave');
   };
-  window.arenaAddBot = () => postArena('/api/arena/bot', { action: 'add' });
+  window.arenaAddBot = (sourceClientId = null) => postArena('/api/arena/bot', { action: 'add', source_client_id: sourceClientId });
   window.arenaRemoveBot = () => postArena('/api/arena/bot', { action: 'remove' });
   window.arenaSetStage = (stage) => postArena('/api/arena/stage', { stage });
   window.arenaStart = () => postArena('/api/arena/start');
   window.arenaRematch = () => postArena('/api/arena/rematch');
+
+  let lastTauntTs = 0;
+  window.arenaSendTaunt = function () {
+    const now = Date.now();
+    if (now - lastTauntTs < 1400) return;
+    lastTauntTs = now;
+    if (typeof window.sendMobileWsMessage === 'function') {
+      window.sendMobileWsMessage({ type: 'fighter_taunt', text: '' });
+    }
+    if (navigator.vibrate) {
+      try { navigator.vibrate(15); } catch (err) {}
+    }
+  };
+
+  window.loadPartyRoster = async function () {
+    const container = document.getElementById('partyRosterList');
+    if (!container) return;
+    try {
+      const res = await fetch('/api/fighters/roster');
+      const data = await res.json();
+      const list = (data && data.fighters) || [];
+      if (list.length === 0) {
+        container.innerHTML = `<div class="text-center text-[7px] text-gray-500 py-3">NO SAVED FIGHTERS YET — CUSTOMIZE YOURS ABOVE!</div>`;
+        return;
+      }
+      const inLobby = arenaState && arenaState.status === 'lobby';
+      container.innerHTML = list.map(f => {
+        const isMine = f.client_id === CLIENT_ID;
+        const thumb = (f.head_mode === 'photo_head' && f.photo_head_b64)
+          ? `<img src="${f.photo_head_b64}" class="w-8 h-8 border border-white shrink-0" style="image-rendering:pixelated;" />`
+          : `<div class="w-8 h-8 border border-white flex items-center justify-center text-[7px] shrink-0" style="background:${(f.config && f.config.primary_color) || '#ff2a85'};color:#fff;">8B</div>`;
+        return `
+          <div class="p-2 bg-black/75 border border-gray-700 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              ${thumb}
+              <div class="min-w-0">
+                <div class="text-[8px] text-white truncate">${escapeHtml(f.fighter_name)}${isMine ? ' (YOU)' : ''}</div>
+                <div class="text-[6px] text-amber-300">&#9876; ${f.arena_wins || 0} WINS // ${f.arena_kos || 0} KOs</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              ${!isMine ? `
+                <button type="button" onclick="adoptPartyFighter('${escapeHtml(f.client_id)}')" class="retro-btn px-2 py-1 bg-[#00f5d4] text-black text-[7px]">
+                  USE
+                </button>
+              ` : ''}
+              <button type="button" onclick="fightRosterAsCpu('${escapeHtml(f.client_id)}')" class="retro-btn px-2 py-1 ${inLobby ? 'bg-pink-600 text-white' : 'bg-[#1b113a] text-pink-400'} text-[7px]">
+                +CPU
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    } catch (err) {}
+  };
+
+  window.adoptPartyFighter = async function (sourceClientId) {
+    try {
+      const res = await fetch('/api/fighter/adopt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: CLIENT_ID, source_client_id: sourceClientId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok && data.fighter) {
+        myFighter = data.fighter;
+        refreshCreatorUi();
+        showToast(`EQUIPPED FIGHTER: ${myFighter.fighter_name}!`);
+        window.loadPartyRoster();
+      }
+    } catch (err) {
+      showToast('COULD NOT EQUIP FIGHTER', true);
+    }
+  };
+
+  window.fightRosterAsCpu = async function (sourceClientId) {
+    // If not in lobby yet, join first so adding this friend as a CPU works in 1 tap!
+    if (!arenaState || arenaState.status !== 'lobby') {
+      await postArena('/api/arena/join');
+    }
+    await window.arenaAddBot(sourceClientId);
+  };
 
   // ---- View Switching & Lobby Rendering ----
   function isMeInArena() {
@@ -510,13 +593,15 @@
     const enabled = !arenaState || arenaState.enabled !== false;
     if (locked) locked.classList.toggle('hidden', enabled);
     if (!enabled) {
+      document.body.classList.remove('gamepad-focus');
       padView.classList.add('hidden');
       lobbyView.classList.add('hidden');
       creatorView.classList.add('hidden');
       return;
     }
 
-    const inActiveMatch = arenaState && arenaState.status === 'playing' && isMeInArena();
+    const inActiveMatch = arenaState && arenaState.status === 'playing' && isMeInArena() && currentTab === 'brawl';
+    document.body.classList.toggle('gamepad-focus', !!inActiveMatch);
     if (inActiveMatch) {
       creatorOpen = false;
       padView.classList.remove('hidden');
@@ -688,6 +773,7 @@
     if (!myFighter) loadMyFighter();
     renderArenaLobbyUi();
     updateBrawlViewVisibility();
+    window.loadPartyRoster();
   };
 
   // Preview animation loop (only draws when BRAWL tab is visible & not in gamepad)

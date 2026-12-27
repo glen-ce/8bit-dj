@@ -254,6 +254,25 @@ function renderHostState(state) {
       }
     }
   }
+
+  if (state.system_health) {
+    const h = state.system_health;
+    const healthEl = document.getElementById('hostSystemHealthText');
+    const tunnelEl = document.getElementById('hostTunnelHealthText');
+    if (healthEl) {
+      const parts = [];
+      if (typeof h.cpu_temp_c === 'number') parts.push(`CPU: ${h.cpu_temp_c}°C`);
+      if (typeof h.mem_used_pct === 'number') parts.push(`RAM: ${h.mem_used_pct}%`);
+      if (h.lan_ip) parts.push(`LAN: ${h.lan_ip}`);
+      if (h.ytdlp_version) parts.push(`YT-DLP: ${h.ytdlp_version}`);
+      healthEl.textContent = parts.join(' // ') || 'SYSTEM ONLINE';
+    }
+    if (tunnelEl) {
+      tunnelEl.textContent = h.tunnel_url
+        ? `PUBLIC TUNNEL (${(h.tunnel_provider || 'active').toUpperCase()}): ${h.tunnel_url}/mobile`
+        : 'PUBLIC TUNNEL: CONNECTING (USING LAN IP FALLBACK)';
+    }
+  }
 }
 
 async function toggleSetupHotspot(enable) {
@@ -336,6 +355,39 @@ async function toggleHostArenaMode() {
 
 async function resetHostArena() {
   await sendTransportControl('reset_arena', 0);
+}
+
+async function triggerUpdateYtdlp() {
+  const btn = document.getElementById('updateYtdlpBtn');
+  if (btn) {
+    btn.textContent = 'UPDATING...';
+    btn.disabled = true;
+  }
+  showHostToast('UPDATING YT-DLP IN BACKGROUND (TAKES ~15S)...');
+  try {
+    const res = await fetch('/api/host/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: hostPin, action: 'update_ytdlp' })
+    });
+    const data = await res.json();
+    showHostToast(data.message || 'YT-DLP UPDATE COMPLETE!');
+  } catch (e) {
+    showHostToast('YT-DLP UPDATE FAILED');
+  } finally {
+    if (btn) {
+      btn.textContent = 'UPDATE YT-DLP';
+      btn.disabled = false;
+    }
+  }
+}
+
+async function triggerPiPower(action) {
+  const label = action === 'shutdown_pi'
+    ? 'Safely SHUT DOWN the Raspberry Pi now? Wait 15s for the green LED to stop blinking before unplugging power.'
+    : 'Safely REBOOT the Raspberry Pi now?';
+  if (!confirm(label)) return;
+  await sendTransportControl(action, 0);
 }
 
 function onVolumeSliderInput(val) {

@@ -378,6 +378,10 @@ function connectBigScreenWS() {
         if (typeof window.handleArenaFighterInput === 'function') {
           window.handleArenaFighterInput(msg.client_id, msg.input);
         }
+      } else if (msg.type === 'fighter_taunt') {
+        if (typeof window.handleArenaFighterTaunt === 'function') {
+          window.handleArenaFighterTaunt(msg.client_id, msg.text);
+        }
       } else if (msg.type === 'host_veto_crossfade') {
         triggerSixSecondCrossfade(msg.now_playing, false);
       } else if (msg.type === 'host_transport_control') {

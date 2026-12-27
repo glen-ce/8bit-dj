@@ -848,6 +848,31 @@ def get_fighter(client_id: str) -> Optional[Dict[str, Any]]:
         return d
 
 
+def list_saved_fighters(limit: int = 24) -> List[Dict[str, Any]]:
+    """Returns all saved human party fighters ordered by most recently updated."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT client_id, fighter_name, head_mode, config_json, photo_head_b64,
+                   arena_wins, arena_kos, arena_matches, updated_at
+            FROM fighters
+            WHERE client_id NOT LIKE 'cpu_bot_%'
+            ORDER BY arena_wins DESC, updated_at DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["config"] = json.loads(d.pop("config_json", "{}"))
+            except Exception:
+                d["config"] = {}
+            out.append(d)
+        return out
+
+
 def upsert_fighter(
     client_id: str,
     fighter_name: str,

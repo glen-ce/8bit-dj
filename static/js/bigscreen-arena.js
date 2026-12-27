@@ -25,6 +25,8 @@
   let running = false;
   let matchEnded = false;
   let matchEndCountdown = 0;
+  let countdownFrames = 0;
+  let announcerBanner = null; // { text, sub, color, life, maxLife }
   let matchTimerSec = MATCH_DURATION_SEC;
   let tickCount = 0;
   let hitstopFrames = 0;
@@ -139,6 +141,29 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
         osc.start(now);
         osc.stop(now + 0.4);
+      } else if (kind === 'beep') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(520, now);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      } else if (kind === 'go') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(784, now);
+        osc.frequency.setValueAtTime(1046, now + 0.08);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      } else if (kind === 'taunt') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.setValueAtTime(880, now + 0.05);
+        gain.gain.setValueAtTime(0.055, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.start(now);
+        osc.stop(now + 0.13);
       } else if (kind === 'win') {
         const notes = [523, 659, 784, 1046];
         notes.forEach((freq, idx) => {
@@ -455,6 +480,21 @@
     ctx.fillText(f.is_bot ? `CPU` : `P${f.slot + 1}`, cx + 1, cy - 33 - bob);
     ctx.fillStyle = f.slot_color;
     ctx.fillText(f.is_bot ? `CPU` : `P${f.slot + 1}`, cx, cy - 34 - bob);
+
+    // 8. Retro Taunt Speech Bubble
+    if (f.tauntFrames > 0 && f.tauntText) {
+      ctx.font = '7px "Press Start 2P", monospace';
+      const tw = Math.max(38, ctx.measureText(f.tauntText).width + 10);
+      const bx = Math.max(4, Math.min(AW - tw - 4, Math.round(cx - tw / 2)));
+      const by = Math.max(6, Math.round(cy - 54 - bob));
+      ctx.fillStyle = '#0b0718';
+      ctx.fillRect(bx - 2, by - 2, tw + 4, 16);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx, by, tw, 12);
+      ctx.fillStyle = '#0b0718';
+      ctx.textAlign = 'center';
+      ctx.fillText(f.tauntText, bx + tw / 2, by + 9);
+    }
   }
 
   // ---- Particles & KO Effects ----
@@ -652,12 +692,20 @@
     return inp;
   }
 
+  const TAUNT_DEFAULTS = ['MY JAM!', 'TOO SLOW!', 'GET REKT!', 'EZ CLAP!', 'BASS DROP!', 'NO WAY!', "LET'S GO!", 'NEXT TRACK!'];
+
+  function showAnnouncer(text, sub = '', color = '#facc15', life = 44) {
+    announcerBanner = { text, sub, color, life, maxLife: life };
+  }
+
   // ---- Start Match From Arena State ----
   function startLocalMatch(state) {
     activeMatchId = state.match_id;
     running = true;
     matchEnded = false;
     matchEndCountdown = 0;
+    countdownFrames = 90; // 3-2-1-FIGHT! (3s at 30fps)
+    announcerBanner = null;
     matchTimerSec = MATCH_DURATION_SEC;
     tickCount = 0;
     hitstopFrames = 0;
@@ -718,6 +766,10 @@
         shieldCooldown: 0,
         starFrames: 0,
         justHitRumble: false,
+        lastKoTick: -999,
+        koStreak: 0,
+        tauntText: '',
+        tauntFrames: 0,
       };
     });
 
@@ -748,6 +800,23 @@
 
     tickCount++;
     if (shakeMag > 0) shakeMag = Math.max(0, shakeMag - 0.8);
+    if (announcerBanner) {
+      announcerBanner.life--;
+      if (announcerBanner.life <= 0) announcerBanner = null;
+    }
+
+    // Pre-match 3 - 2 - 1 - FIGHT! Countdown
+    if (countdownFrames > 0) {
+      if (countdownFrames === 90 || countdownFrames === 60 || countdownFrames === 30) {
+        playRetroSfx('beep');
+      }
+      countdownFrames--;
+      if (countdownFrames === 0) {
+        playRetroSfx('go');
+        showAnnouncer('FIGHT!', 'KNOCK THEM OFF THE STAGE!', '#00f5d4', 34);
+      }
+      return;
+    }
 
     // Match countdown timer
     if (!matchEnded && tickCount % 30 === 0) {
@@ -798,6 +867,7 @@
       if (f.shieldCooldown > 0) f.shieldCooldown--;
       if (f.starFrames > 0) f.starFrames--;
       if (f.dropThroughFrames > 0) f.dropThroughFrames--;
+      if (f.tauntFrames > 0) f.tauntFrames--;
 
       const inp = f.is_bot
         ? computeBotInput(f, stageDef)
@@ -961,6 +1031,7 @@
         f.starFrames = 190; // ~6.3 seconds of super power
         spawnHitSparks(smashStar.x, smashStar.y, '#facc15', 18);
         playRetroSfx('special');
+        showAnnouncer('SMASH STAR!', `${f.fighter_name} POWERED UP!`, '#facc15', 38);
         smashStar = null;
       }
 
@@ -971,10 +1042,26 @@
         f.deaths++;
         f.justHitRumble = true;
 
-        // Credit KO to last attacker within 7 seconds
+        // Credit KO to last attacker within 7 seconds + Trigger Arcade Announcer
         if (f.lastHitBy && (tickCount - f.lastHitTick) < 210) {
           const killer = fighters.find(k => k.client_id === f.lastHitBy);
-          if (killer) killer.kos++;
+          if (killer) {
+            killer.kos++;
+            if (tickCount - killer.lastKoTick < 140) {
+              killer.koStreak = (killer.koStreak || 1) + 1;
+            } else {
+              killer.koStreak = 1;
+            }
+            killer.lastKoTick = tickCount;
+            const koLabel = killer.koStreak >= 3 ? 'TRIPLE KO!' : (killer.koStreak === 2 ? 'DOUBLE KO!' : (killer.kos >= 4 ? 'UNSTOPPABLE!' : 'KO!'));
+            showAnnouncer(koLabel, `${killer.fighter_name} LAUNCHED ${f.fighter_name}!`, killer.slot_color, 44);
+            if (killer.is_bot && Math.random() < 0.65) {
+              killer.tauntText = TAUNT_DEFAULTS[Math.floor(Math.random() * TAUNT_DEFAULTS.length)];
+              killer.tauntFrames = 55;
+            }
+          }
+        } else {
+          showAnnouncer('RING OUT!', `${f.fighter_name} FELL OFF!`, '#ff2a85', 36);
         }
 
         if (f.stocks > 0) {
@@ -1235,6 +1322,45 @@
       ctx.restore();
     }
 
+    // 8. Pre-Match 3-2-1 Countdown & Arcade KO Announcer Banner
+    if (countdownFrames > 0) {
+      const num = Math.ceil(countdownFrames / 30);
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(0, AH / 2 - 36, AW, 72);
+      ctx.font = '34px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#000000';
+      ctx.fillText(String(num), AW / 2 + 3, AH / 2 + 15);
+      ctx.fillStyle = num === 1 ? '#ff2a85' : (num === 2 ? '#facc15' : '#00f5d4');
+      ctx.fillText(String(num), AW / 2, AH / 2 + 12);
+      ctx.font = '8px "Press Start 2P", monospace';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('GET READY TO SMASH!', AW / 2, AH / 2 - 20);
+      ctx.restore();
+    } else if (announcerBanner) {
+      ctx.save();
+      const alpha = Math.min(1, announcerBanner.life / 10);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(9, 5, 24, 0.78)';
+      ctx.fillRect(40, 26, AW - 80, 40);
+      ctx.strokeStyle = announcerBanner.color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(40, 26, AW - 80, 40);
+      ctx.font = '16px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#000000';
+      ctx.fillText(announcerBanner.text, AW / 2 + 2, 48);
+      ctx.fillStyle = announcerBanner.color;
+      ctx.fillText(announcerBanner.text, AW / 2, 46);
+      if (announcerBanner.sub) {
+        ctx.font = '7px "Press Start 2P", monospace';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(announcerBanner.sub.slice(0, 42), AW / 2, 60);
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
@@ -1385,6 +1511,16 @@
       special: !!inp.special,
       shield: !!inp.shield,
     };
+  };
+
+  window.handleArenaFighterTaunt = function (clientId, text) {
+    const f = fighters.find(k => k.client_id === clientId);
+    if (!f || f.stocks <= 0) return;
+    f.tauntText = (text && String(text).trim())
+      ? String(text).trim().toUpperCase().slice(0, 16)
+      : TAUNT_DEFAULTS[Math.floor(Math.random() * TAUNT_DEFAULTS.length)];
+    f.tauntFrames = 65;
+    playRetroSfx('taunt');
   };
 
   // Optional local keyboard fallback for Slot 0 (handy for testing directly on laptop/Pi keyboard)

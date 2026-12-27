@@ -51,6 +51,7 @@ STAGES = [
 VALID_STAGE_IDS = {s["id"] for s in STAGES}
 
 SLOT_COLORS = ["#00f5d4", "#ff2a85", "#facc15", "#a855f7"]
+TAUNT_LINES = ["MY JAM!", "TOO SLOW!", "GET REKT!", "EZ CLAP!", "BASS DROP!", "NO WAY!", "LET'S GO!", "NEXT TRACK!"]
 
 SKIN_PALETTE = ["#ffdfc4", "#f0c8a0", "#d9a066", "#a86b3c", "#6f4224", "#84cc16", "#38bdf8"]
 HAIR_PALETTE = ["#1f2937", "#78350f", "#facc15", "#ef4444", "#ff2a85", "#00f5d4", "#a855f7", "#f8fafc"]
@@ -540,8 +541,30 @@ class ArenaManager:
             "photo_head_b64": fighter.get("photo_head_b64", ""),
         }
 
-    def _make_bot_seat(self) -> Optional[Dict[str, Any]]:
+    def _make_bot_seat(self, source_client_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         used_ids = {s["client_id"] for s in self.seats}
+
+        # Optional: clone a saved party fighter (including their selfie head!) as a CPU bot opponent
+        if source_client_id:
+            saved = database.get_fighter(source_client_id)
+            if saved:
+                bot_id = f"cpu_bot_clone_{source_client_id[:12]}"
+                suffix = 1
+                while bot_id in used_ids:
+                    suffix += 1
+                    bot_id = f"cpu_bot_clone_{source_client_id[:10]}_{suffix}"
+                cfg = sanitize_fighter_config(saved.get("config") or {}, source_client_id)
+                return {
+                    "slot": 0,
+                    "slot_color": SLOT_COLORS[0],
+                    "client_id": bot_id,
+                    "is_bot": True,
+                    "fighter_name": f"{saved['fighter_name'][:10]}",
+                    "head_mode": saved.get("head_mode", "manual"),
+                    "config": cfg,
+                    "photo_head_b64": saved.get("photo_head_b64", ""),
+                }
+
         for bot in CPU_BOTS:
             if bot["client_id"] not in used_ids:
                 return {
@@ -648,12 +671,12 @@ class ArenaManager:
             self._touch()
         return {"ok": True, "message": "LEFT ARENA LOBBY.", "arena": self.get_public_state()}
 
-    def add_bot(self) -> Dict[str, Any]:
+    def add_bot(self, source_client_id: Optional[str] = None) -> Dict[str, Any]:
         if self.status != "lobby":
             return {"ok": False, "message": "JOIN THE LOBBY FIRST TO ADD A CPU BOT."}
         if len(self.seats) >= 4:
             return {"ok": False, "message": "ARENA FULL (MAX 4 FIGHTERS)."}
-        bot = self._make_bot_seat()
+        bot = self._make_bot_seat(source_client_id=source_client_id)
         if not bot:
             return {"ok": False, "message": "NO MORE CPU BOTS AVAILABLE."}
         self.seats.append(bot)

@@ -98,6 +98,35 @@ sudo systemctl daemon-reload
 sudo systemctl enable "${SERVICE_NAME}"
 sudo systemctl restart "${SERVICE_NAME}"
 
+# Install weekly yt-dlp auto-updater timer so YouTube extractors stay fresh automatically
+sudo tee /etc/systemd/system/jukebox-ytdlp-update.service > /dev/null <<EOF
+[Unit]
+Description=Update 8-Bit Jukebox yt-dlp extractor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=${APP_USER}
+ExecStart=${VENV_DIR}/bin/pip install -q --upgrade yt-dlp
+EOF
+
+sudo tee /etc/systemd/system/jukebox-ytdlp-update.timer > /dev/null <<EOF
+[Unit]
+Description=Weekly yt-dlp update for 8-Bit Jukebox
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+Persistent=true
+RandomizedDelaySec=1800
+
+[Install]
+WantedBy=timers.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now jukebox-ytdlp-update.timer || true
+
 # 4. Configure Desktop Autologin & Kiosk Auto-Start (labwc + wayfire + XDG autostart)
 echo "[4/5] Configuring HDMI Desktop Autologin & Big Screen Kiosk mode..."
 if command -v raspi-config >/dev/null 2>&1; then
