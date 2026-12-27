@@ -380,6 +380,16 @@ async def start_public_tunnel() -> None:
         return
 
     providers: List[tuple[str, List[str], re.Pattern]] = []
+    if cf_bin:
+        providers.append((
+            "cloudflared",
+            [
+                cf_bin, "tunnel",
+                "--url", f"http://127.0.0.1:{PORT}",
+                "--no-autoupdate",
+            ],
+            re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com"),
+        ))
     if ssh_bin:
         providers.append((
             "localhost.run",
@@ -394,16 +404,6 @@ async def start_public_tunnel() -> None:
                 "--", "--output", "json",
             ],
             re.compile(r"https://[a-zA-Z0-9-]+\.lhr\.life"),
-        ))
-    if cf_bin:
-        providers.append((
-            "cloudflared",
-            [
-                cf_bin, "tunnel",
-                "--url", f"http://127.0.0.1:{PORT}",
-                "--no-autoupdate",
-            ],
-            re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com"),
         ))
 
     idx = 0
@@ -744,11 +744,16 @@ async def captive_portal_intercept_middleware(request: Request, call_next):
         or host_hdr in ("localhost", "127.0.0.1", wifi_manager.HOTSPOT_IP)
         or host_hdr.startswith("192.168.")
         or host_hdr.startswith("10.")
+        or host_hdr.startswith("172.")
         or host_hdr.endswith(".local")
         or host_hdr.endswith(".lhr.life")
+        or host_hdr.endswith(".trycloudflare.com")
     )
     if not is_local_or_tunnel and not path.startswith("/api/") and not path.startswith("/static/"):
-        return RedirectResponse(url=f"http://{wifi_manager.HOTSPOT_IP}:{PORT}/wifi-setup", status_code=302)
+        # Only hijack unknown domains when the Pi is actually running its offline setup hotspot!
+        st = await asyncio.to_thread(wifi_manager.get_wifi_status)
+        if st.get("hotspot_active"):
+            return RedirectResponse(url=f"http://{wifi_manager.HOTSPOT_IP}:{PORT}/wifi-setup", status_code=302)
 
     response = await call_next(request)
     if path.startswith("/static/") or path in ("/", "/mobile", "/mobile.html", "/bigscreen", "/bigscreen.html", "/host", "/host.html", "/wifi-setup", "/wifi_setup.html"):

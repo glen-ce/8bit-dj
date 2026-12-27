@@ -9,7 +9,7 @@ if command -v wlr-randr >/dev/null 2>&1; then
 fi
 
 # Wait for 8-Bit Jukebox FastAPI backend to be ready before opening Chromium Fullscreen
-for i in {1..45}; do
+for i in {1..120}; do
   if curl -s http://localhost:8000/api/state >/dev/null 2>&1; then
     break
   fi
