@@ -246,7 +246,7 @@ def stop_setup_hotspot() -> Dict[str, Any]:
 
     _run_cmd(["sudo", "-n", "nmcli", "con", "down", HOTSPOT_CON_NAME], timeout=10)
     _run_cmd(["sudo", "-n", "nmcli", "con", "delete", HOTSPOT_CON_NAME], timeout=8)
-    _run_cmd(["sudo", "-n", "nmcli", "dev", " set", "wlan0", "autoconnect", "yes"], timeout=5)
+    _run_cmd(["sudo", "-n", "nmcli", "dev", "set", "wlan0", "autoconnect", "yes"], timeout=5)
     time.sleep(2)
     return {"ok": True, "message": "SETUP HOTSPOT STOPPED.", "status": get_wifi_status()}
 
@@ -286,6 +286,8 @@ def connect_to_wifi(ssid: str, password: str = "") -> Dict[str, Any]:
         res = _run_cmd(cmd, timeout=30)
 
         if res.returncode == 0:
+            # Disable Wi-Fi power saving on this connection profile so Pi BCM43455 stays stable on dual-band routers
+            _run_cmd(["sudo", "-n", "nmcli", "con", "modify", ssid, "802-11-wireless.powersave", "2"], timeout=5)
             logger.info(f"[Wi-Fi] Successfully connected to '{ssid}'!")
             return {
                 "ok": True,
@@ -329,6 +331,7 @@ async def wifi_watchdog_loop(
 
     offline_since: Optional[float] = None
     last_hotspot_state: Optional[bool] = None
+    last_connected_ssid: Optional[str] = None
 
     while True:
         try:
@@ -340,11 +343,16 @@ async def wifi_watchdog_loop(
             st = await asyncio.to_thread(get_wifi_status)
             is_online = bool(st["connected_ssid"] or st["eth_connected"])
             hotspot_active = bool(st["hotspot_active"])
+            cur_ssid = st.get("connected_ssid")
 
-            if last_hotspot_state is not None and last_hotspot_state != hotspot_active:
+            if (
+                (last_hotspot_state is not None and last_hotspot_state != hotspot_active)
+                or (last_connected_ssid is not None and last_connected_ssid != cur_ssid)
+            ):
                 if on_state_change:
                     await on_state_change()
             last_hotspot_state = hotspot_active
+            last_connected_ssid = cur_ssid
 
             if is_online or hotspot_active:
                 offline_since = None

@@ -127,6 +127,41 @@ if ! grep -q "launch_kiosk.sh" "${LABWC_AUTOSTART}" && ! grep -q "http://localho
 fi
 chmod +x "${LABWC_AUTOSTART}"
 
+# Configure OS-level labwc hotkeys (F11 & Ctrl+Alt+M) to unfullscreen & minimize kiosk even if Chromium freezes
+LABWC_RC="${LABWC_DIR}/rc.xml"
+if [ ! -f "${LABWC_RC}" ] || ! grep -q "wlrctl toplevel minimize" "${LABWC_RC}"; then
+  cat > "${LABWC_RC}" <<'EOF'
+<?xml version="1.0"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <keyboard>
+    <default />
+    <keybind key="C-A-m">
+      <action name="Execute" command="sh -c 'wlrctl toplevel unfullscreen state:fullscreen; wlrctl toplevel minimize app_id:chromium; wlrctl toplevel minimize app_id:chromium-browser'" />
+    </keybind>
+    <keybind key="F11">
+      <action name="Execute" command="sh -c 'wlrctl toplevel unfullscreen state:fullscreen; wlrctl toplevel minimize app_id:chromium; wlrctl toplevel minimize app_id:chromium-browser'" />
+    </keybind>
+  </keyboard>
+</openbox_config>
+EOF
+fi
+
+# Disable Wi-Fi power saving globally in NetworkManager so Pi Wi-Fi stays stable on dual-band routers/extenders
+sudo mkdir -p /etc/NetworkManager/conf.d
+sudo tee /etc/NetworkManager/conf.d/default-wifi-powersave-off.conf > /dev/null <<'EOF'
+[connection]
+wifi.powersave = 2
+EOF
+
+# Enable bounded persistent journald logs so crash/boot diagnostics survive reboots
+sudo mkdir -p /var/log/journal /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/jukebox.conf > /dev/null <<'EOF'
+[Journal]
+Storage=persistent
+SystemMaxUse=100M
+EOF
+sudo systemctl restart systemd-journald || true
+
 # Configure Wayfire (older Bookworm compositor)
 if ! grep -q "\[autostart\]" "${WAYFIRE_INI}"; then
   cat >> "${WAYFIRE_INI}" <<EOF

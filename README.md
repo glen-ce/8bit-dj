@@ -141,9 +141,9 @@ Then open:
 | Key / Action | Description |
 | :--- | :--- |
 | **`H`** or **Click QR Code Box** | Open / Close the Host Admin Console popup |
+| **`M`**, **`F11`**, or **`Ctrl+Alt+M`** | Minimize the Big Screen kiosk to the Raspberry Pi Desktop (OS-level `F11` / `Ctrl+Alt+M` works even if Chromium freezes) |
 | **`K`** | Toggle Karaoke Video Mode (`ON` / `OFF`) |
 | **`V`** | Cycle through the 9 retro visualizer stages (`AUTO`, `SCROLL`, `BRAWL`, `SHMUP`, `JRPG`, `CASTLE`, `LED`, `FIRE`, `CITY`, `GRID`) |
-| **`F11`** | Toggle Full-Screen / Windowed mode (on Raspberry Pi / Desktop) |
 | **`Esc`** | Close the Host Admin Console popup |
 
 ---

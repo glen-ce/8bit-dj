@@ -597,57 +597,72 @@ def _download_and_normalize_sync(video_id: str) -> Path:
         ytdlp_cmd_prefix = [ytdlp_bin] if (ytdlp_bin and Path(ytdlp_bin).exists()) else []
 
     if ytdlp_cmd_prefix:
-        try:
-            logger.info(f"[Pre-fetcher] Downloading & EBU R128 normalizing {video_id} via yt-dlp | ffmpeg...")
-            ytdlp_cmd = [
-                *ytdlp_cmd_prefix,
-                "-f", "bestaudio[abr<=160]/bestaudio/best",
-                "--concurrent-fragments", "4",
-                "--no-playlist",
-                "--quiet",
-                "--no-warnings",
-            ]
-            if shutil.which("node"):
-                ytdlp_cmd.extend(["--js-runtimes", "node"])
-            ytdlp_cmd.extend(["-o", "-", url])
-            ffmpeg_cmd = [
-                ffmpeg_bin,
-                "-hide_banner",
-                "-loglevel", "error",
-                "-y",
-                "-i", "pipe:0",
-                "-vn",
-                "-af", "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-45dB,loudnorm=I=-14:TP=-1.5:LRA=11:dual_mono=true",
-                "-acodec", "libmp3lame",
-                "-q:a", "4",
-                "-ar", "44100",
-                str(temp_path),
-            ]
-
-            p_ytdlp = subprocess.Popen(ytdlp_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            p_ffmpeg = subprocess.Popen(
-                ffmpeg_cmd,
-                stdin=p_ytdlp.stdout,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-            if p_ytdlp.stdout:
-                p_ytdlp.stdout.close()
-
-            _, ff_err = p_ffmpeg.communicate(timeout=150)
-            p_ytdlp.wait(timeout=10)
-
-            if p_ffmpeg.returncode == 0 and temp_path.exists() and temp_path.stat().st_size > 8192:
-                temp_path.replace(final_path)
-                logger.info(f"[Pre-fetcher] Cached normalized track: {final_path}")
-                return final_path
-            else:
-                logger.warning(
-                    f"[Pre-fetcher] yt-dlp|ffmpeg pipeline returned {p_ffmpeg.returncode} "
-                    f"({ff_err.decode('utf-8', errors='ignore')[:180]}). Generating 8-bit synth fallback."
+        attempts = [
+            ("default", []),
+            ("mobile_client_fallback", ["--extractor-args", "youtube:player_client=android_vr,ios,visionos"]),
+        ]
+        for attempt_name, extra_args in attempts:
+            try:
+                logger.info(
+                    f"[Pre-fetcher] Downloading & EBU R128 normalizing {video_id} via yt-dlp ({attempt_name}) | ffmpeg..."
                 )
-        except Exception as exc:
-            logger.warning(f"[Pre-fetcher] yt-dlp pipe exception for {video_id}: {exc}")
+                ytdlp_cmd = [
+                    *ytdlp_cmd_prefix,
+                    "-f", "bestaudio[abr<=160]/bestaudio/best",
+                    "--concurrent-fragments", "4",
+                    "--no-playlist",
+                    "--quiet",
+                    "--no-warnings",
+                    *extra_args,
+                ]
+                if shutil.which("node") and not extra_args:
+                    ytdlp_cmd.extend(["--js-runtimes", "node"])
+                ytdlp_cmd.extend(["-o", "-", url])
+                ffmpeg_cmd = [
+                    ffmpeg_bin,
+                    "-hide_banner",
+                    "-loglevel", "error",
+                    "-y",
+                    "-i", "pipe:0",
+                    "-vn",
+                    "-af", "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-45dB,loudnorm=I=-14:TP=-1.5:LRA=11:dual_mono=true",
+                    "-acodec", "libmp3lame",
+                    "-q:a", "4",
+                    "-ar", "44100",
+                    str(temp_path),
+                ]
+
+                p_ytdlp = subprocess.Popen(ytdlp_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                p_ffmpeg = subprocess.Popen(
+                    ffmpeg_cmd,
+                    stdin=p_ytdlp.stdout,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+                if p_ytdlp.stdout:
+                    p_ytdlp.stdout.close()
+
+                _, ff_err = p_ffmpeg.communicate(timeout=150)
+                yt_err = b""
+                try:
+                    _, yt_err = p_ytdlp.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    p_ytdlp.kill()
+
+                if p_ffmpeg.returncode == 0 and temp_path.exists() and temp_path.stat().st_size > 8192:
+                    temp_path.replace(final_path)
+                    logger.info(f"[Pre-fetcher] Cached normalized track: {final_path}")
+                    return final_path
+                else:
+                    yt_msg = yt_err.decode("utf-8", errors="ignore").strip()[:160]
+                    ff_msg = ff_err.decode("utf-8", errors="ignore").strip()[:160]
+                    logger.warning(
+                        f"[Pre-fetcher] yt-dlp ({attempt_name}) | ffmpeg returned {p_ffmpeg.returncode} "
+                        f"(yt-dlp: {yt_msg!r} | ffmpeg: {ff_msg!r})"
+                    )
+            except Exception as exc:
+                logger.warning(f"[Pre-fetcher] yt-dlp ({attempt_name}) pipe exception for {video_id}: {exc}")
+        logger.warning(f"[Pre-fetcher] All yt-dlp attempts failed for {video_id}. Generating 8-bit synth fallback.")
 
     # Offline / Fallback 8-bit chiptune synthesizer piped through EBU R128 loudnorm
     digest = int(hashlib.md5(video_id.encode("utf-8")).hexdigest(), 16)

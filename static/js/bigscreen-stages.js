@@ -930,14 +930,24 @@ function renderDungeonCastleStage(pal, bass, mid, treble) {
   return bridgeY;
 }
 
-function renderArcadeCanvas() {
-  frameTick++;
+let lastCanvasFrameTs = 0;
+const TARGET_FRAME_INTERVAL_MS = 1000 / 30; // Cap at 30 FPS to keep Pi GPU/compositor responsive
+
+function renderArcadeCanvas(nowTs) {
+  if (nowTs && lastCanvasFrameTs && (nowTs - lastCanvasFrameTs) < TARGET_FRAME_INTERVAL_MS) {
+    requestAnimationFrame(renderArcadeCanvas);
+    return;
+  }
+  lastCanvasFrameTs = nowTs || performance.now();
+
+  // Advance by 2 ticks at 30 FPS to match original 60 FPS pacing across 60Hz/120Hz displays
+  frameTick += 2;
   const { bass, mid, treble } = getAudioEnergy();
   // Smooth audio envelopes so sprites and camera scroll glide smoothly without frame-to-frame jitter
-  smoothBass += (bass - smoothBass) * 0.07;
-  smoothMid += (mid - smoothMid) * 0.07;
-  smoothTreble += (treble - smoothTreble) * 0.07;
-  stageScrollX += 0.32 + smoothBass * 0.08;
+  smoothBass += (bass - smoothBass) * 0.14;
+  smoothMid += (mid - smoothMid) * 0.14;
+  smoothTreble += (treble - smoothTreble) * 0.14;
+  stageScrollX += (0.32 + smoothBass * 0.08) * 2;
   const pal = (currentScene && currentScene.palette) ? currentScene.palette : {
     bg_primary: "#090518",
     bg_secondary: "#1d1138",

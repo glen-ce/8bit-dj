@@ -331,6 +331,9 @@ document.addEventListener('keydown', (e) => {
     toggleHostModal(false);
   } else if (e.key === 'h' || e.key === 'H') {
     toggleHostModal();
+  } else if (e.key === 'm' || e.key === 'M' || e.key === 'F11') {
+    e.preventDefault();
+    minimizeKioskFromBigscreen();
   } else if (e.key === 'v' || e.key === 'V') {
     cycleVizMode();
   } else if (e.key === 'k' || e.key === 'K') {
