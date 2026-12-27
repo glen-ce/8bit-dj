@@ -270,6 +270,23 @@
           >
             KARAOKE VIDEO MODE: OFF
           </button>
+          <span class="text-gray-600 mx-1">|</span>
+          <button
+            id="arenaModeBtn"
+            type="button"
+            onclick="toggleHostArenaMode()"
+            class="arcade-btn px-2.5 py-1 bg-cyan-500 text-black text-[7px]"
+          >
+            SMASH ARENA: ON
+          </button>
+          <button
+            id="arenaResetBtn"
+            type="button"
+            onclick="resetHostArena()"
+            class="arcade-btn px-2 py-1 bg-[#1b113a] text-amber-300 text-[7px]"
+          >
+            RESET ARENA
+          </button>
         </div>
         <div id="hostPartyModeHint" class="text-[7px] text-emerald-300">
           GUEST SEARCHES DROP STRAIGHT INTO LIVE QUEUE (UP/DOWN VOTING ACTIVE)
@@ -416,6 +433,6 @@
     </section>
   </div>
 
-  <script src="/static/js/host.js?v=3"></script>
+  <script src="/static/js/host.js?v=4"></script>
 </body>
 </html>

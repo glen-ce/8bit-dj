@@ -966,8 +966,8 @@ function renderArcadeCanvas(nowTs) {
   ctx.fillStyle = pal.bg_primary;
   ctx.fillRect(0, 0, W, H);
 
-  // When Karaoke Mode is active, the main stage panel plays the YouTube lyric video instead of animated sprites
-  if (window.karaokeModeActive) {
+  // When Karaoke Mode or Smash Arena is active, skip heavy background sprite rendering to save Pi CPU
+  if (window.karaokeModeActive || window.arenaModeActive) {
     requestAnimationFrame(renderArcadeCanvas);
     return;
   }

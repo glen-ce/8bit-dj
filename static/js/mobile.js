@@ -38,10 +38,19 @@ function switchTab(tab) {
   document.getElementById('panelVote').classList.toggle('hidden', tab !== 'vote');
   document.getElementById('panelFast').classList.toggle('hidden', tab !== 'fast');
   document.getElementById('panelSearch').classList.toggle('hidden', tab !== 'search');
+  const brawlPanel = document.getElementById('panelBrawl');
+  if (brawlPanel) brawlPanel.classList.toggle('hidden', tab !== 'brawl');
 
-  document.getElementById('tabBtnVote').className = `retro-btn py-2.5 text-[9px] text-center ${tab === 'vote' ? 'tab-active' : 'tab-inactive'}`;
-  document.getElementById('tabBtnFast').className = `retro-btn py-2.5 text-[9px] text-center ${tab === 'fast' ? 'tab-active' : 'tab-inactive'}`;
-  document.getElementById('tabBtnSearch').className = `retro-btn py-2.5 text-[9px] text-center ${tab === 'search' ? 'tab-active' : 'tab-inactive'}`;
+  document.getElementById('tabBtnVote').className = `retro-btn py-2.5 text-[8px] text-center ${tab === 'vote' ? 'tab-active' : 'tab-inactive'}`;
+  document.getElementById('tabBtnFast').className = `retro-btn py-2.5 text-[8px] text-center ${tab === 'fast' ? 'tab-active' : 'tab-inactive'}`;
+  document.getElementById('tabBtnSearch').className = `retro-btn py-2.5 text-[8px] text-center ${tab === 'search' ? 'tab-active' : 'tab-inactive'}`;
+  const brawlBtn = document.getElementById('tabBtnBrawl');
+  if (brawlBtn) {
+    brawlBtn.className = `retro-btn py-2.5 text-[8px] text-center ${tab === 'brawl' ? 'bg-pink-600 text-white border-white' : 'tab-inactive'}`;
+  }
+  if (tab === 'brawl' && typeof window.onBrawlTabOpened === 'function') {
+    window.onBrawlTabOpened();
+  }
 }
 
 // =========================================================================
@@ -200,6 +209,10 @@ function renderMobileState(state) {
 
   if (lastSearchResults.length > 0) {
     renderSearchResults(lastSearchResults);
+  }
+
+  if (typeof window.syncMobileArenaState === 'function') {
+    window.syncMobileArenaState(state.arena || null);
   }
 }
 
@@ -383,6 +396,10 @@ function connectMobileWS() {
       const msg = JSON.parse(event.data);
       if (msg.type === 'state_sync') {
         renderMobileState(msg);
+      } else if (msg.type === 'arena_hud') {
+        if (typeof window.handleMobileArenaHud === 'function') {
+          window.handleMobileArenaHud(msg);
+        }
       } else if (msg.type === 'user_updated' && msg.user) {
         document.getElementById('djUsername').textContent = msg.user.username;
       } else if (msg.type === 'error') {
@@ -416,6 +433,12 @@ window.addEventListener('online', () => {
   fetchStateSnapshot();
   connectMobileWS();
 });
+
+window.sendMobileWsMessage = function (payload) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+};
 
 // Initial boot
 fetchStateSnapshot();

@@ -50,10 +50,17 @@ function renderHUD(state) {
     setMasterVolumePct(state.system_volume);
   }
 
-  // Karaoke Mode vs 8-Bit Sprite Stage + Dual-Deck Audio
+  // Karaoke Mode vs Smash Arena vs 8-Bit Sprite Stage
   const isKaraoke = !!state.karaoke_mode;
+  const arenaData = state.arena || null;
+  const isArena = !isKaraoke && !!(arenaData && arenaData.status && arenaData.status !== 'idle');
   const karaokePanel = document.getElementById('karaokeStagePanel');
+  const arenaPanel = document.getElementById('arenaStagePanel');
   const spriteSpacer = document.getElementById('spriteStageSpacer');
+
+  window.arenaModeActive = isArena;
+  if (arenaPanel) arenaPanel.classList.toggle('hidden', !isArena);
+
   if (window.karaokeModeActive !== isKaraoke) {
     window.karaokeModeActive = isKaraoke;
     if (isKaraoke) {
@@ -64,10 +71,15 @@ function renderHUD(state) {
       deckBEl.pause();
     } else {
       if (karaokePanel) karaokePanel.classList.add('hidden');
-      if (spriteSpacer) spriteSpacer.classList.remove('hidden');
       stopKaraokePlayer();
       activeVideoId = null;
     }
+  }
+  if (spriteSpacer) {
+    spriteSpacer.classList.toggle('hidden', isKaraoke || isArena);
+  }
+  if (typeof window.syncArenaState === 'function') {
+    window.syncArenaState(arenaData);
   }
 
   // Now Playing
@@ -187,20 +199,25 @@ function renderHUD(state) {
     }).join('');
   }
 
-  // Leaderboard
+  // Leaderboard (DJs + Smash Arena Wins)
   const lb = state.leaderboard || [];
   const lbEl = document.getElementById('leaderboardList');
   if (lb.length === 0) {
     lbEl.innerHTML = `<div class="text-[11px] text-gray-400 py-2">NO DJ WINS RECORDED YET. REQUEST A TRACK!</div>`;
   } else {
-    lbEl.innerHTML = lb.slice(0, 4).map((u, idx) => `
-      <div class="flex items-center py-1.5 border-b border-gray-800 min-w-0">
-        <div class="truncate w-full">
-          <span class="text-amber-400 mr-1.5">${idx + 1}.</span>
-          <span class="text-white">${u.username}</span>
+    lbEl.innerHTML = lb.slice(0, 4).map((u, idx) => {
+      const aWins = Number(u.arena_wins || 0);
+      const badge = aWins > 0 ? `<span class="text-pink-400 ml-1 shrink-0">&#9876;${aWins}</span>` : '';
+      return `
+        <div class="flex items-center justify-between gap-1 py-1.5 border-b border-gray-800 min-w-0">
+          <div class="truncate min-w-0">
+            <span class="text-amber-400 mr-1.5">${idx + 1}.</span>
+            <span class="text-white">${u.username}</span>
+          </div>
+          ${badge}
         </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 }
 
@@ -357,6 +374,10 @@ function connectBigScreenWS() {
       const msg = JSON.parse(event.data);
       if (msg.type === 'state_sync') {
         renderHUD(msg);
+      } else if (msg.type === 'fighter_input') {
+        if (typeof window.handleArenaFighterInput === 'function') {
+          window.handleArenaFighterInput(msg.client_id, msg.input);
+        }
       } else if (msg.type === 'host_veto_crossfade') {
         triggerSixSecondCrossfade(msg.now_playing, false);
       } else if (msg.type === 'host_transport_control') {

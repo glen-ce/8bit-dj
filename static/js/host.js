@@ -103,7 +103,16 @@ function renderHostState(state) {
   const btnFree = document.getElementById('partyModeBtnFree');
   const btnApproval = document.getElementById('partyModeBtnApproval');
   const btnKaraoke = document.getElementById('karaokeModeBtn');
+  const btnArena = document.getElementById('arenaModeBtn');
   const modeHint = document.getElementById('hostPartyModeHint');
+  if (btnArena) {
+    const arenaOn = state.arena_enabled !== false;
+    const arenaStatus = (state.arena && state.arena.status) ? state.arena.status.toUpperCase() : 'IDLE';
+    btnArena.textContent = arenaOn ? `SMASH ARENA: ON (${arenaStatus})` : 'SMASH ARENA: LOCKED';
+    btnArena.className = arenaOn
+      ? 'arcade-btn px-2.5 py-1 bg-cyan-500 text-black text-[7px]'
+      : 'arcade-btn px-2.5 py-1 bg-[#1b113a] text-gray-400 text-[7px]';
+  }
   if (btnKaraoke) {
     if (karaokeMode) {
       btnKaraoke.textContent = 'KARAOKE VIDEO MODE: ON';
@@ -319,6 +328,14 @@ async function setHostPartyMode(mode) {
 
 async function toggleHostKaraokeMode() {
   await sendTransportControl('toggle_karaoke_mode', 0);
+}
+
+async function toggleHostArenaMode() {
+  await sendTransportControl('toggle_arena_enabled', 0);
+}
+
+async function resetHostArena() {
+  await sendTransportControl('reset_arena', 0);
 }
 
 function onVolumeSliderInput(val) {

@@ -29,6 +29,7 @@ from pydantic import BaseModel
 import ai_scene_generator
 import audio_engine
 import database
+import fighter_engine
 import wifi_manager
 
 load_dotenv()
@@ -340,8 +341,35 @@ class ConnectionManager:
             self.disconnect(ws)
 
 
+    async def send_to_role(self, role: str, payload: Dict[str, Any]) -> None:
+        dead: List[WebSocket] = []
+        for ws, meta in list(self.active.items()):
+            if meta.get("role") != role:
+                continue
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.disconnect(ws)
+
+    async def send_to_clients(self, client_ids: List[str], payload: Dict[str, Any]) -> None:
+        id_set = set(client_ids)
+        dead: List[WebSocket] = []
+        for ws, meta in list(self.active.items()):
+            if meta.get("client_id") not in id_set:
+                continue
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.disconnect(ws)
+
+
 ws_manager = ConnectionManager()
 prefetch_engine: Optional[audio_engine.AudioPrefetchEngine] = None
+arena_manager = fighter_engine.ArenaManager()
 
 
 def enrich_track_with_scene_and_audio(track: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -381,6 +409,8 @@ def build_full_state(client_id: Optional[str] = None, include_host: bool = False
         "system_volume": get_system_volume(),
         "party_mode": database.get_party_mode(),
         "karaoke_mode": database.get_karaoke_mode(),
+        "arena_enabled": database.get_arena_enabled(),
+        "arena": arena_manager.get_public_state(),
         "now_playing": enriched_now,
         "next_up_track": next_up_track,
         "queue": queue,
@@ -422,6 +452,18 @@ async def broadcast_state() -> None:
         ws_manager.disconnect(ws)
 
 
+async def arena_watchdog_loop() -> None:
+    while True:
+        try:
+            await asyncio.sleep(5)
+            if arena_manager.check_timeouts():
+                await broadcast_state()
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.debug(f"[Arena Watchdog] warning: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global prefetch_engine, _tunnel_proc
@@ -437,7 +479,9 @@ async def lifespan(app: FastAPI):
     await prefetch_engine.start()
     tunnel_task = asyncio.create_task(start_public_tunnel())
     wifi_task = asyncio.create_task(wifi_manager.wifi_watchdog_loop(on_state_change=broadcast_state))
+    arena_task = asyncio.create_task(arena_watchdog_loop())
     yield
+    arena_task.cancel()
     wifi_task.cancel()
     tunnel_task.cancel()
     if _tunnel_proc and _tunnel_proc.returncode is None:
@@ -499,6 +543,33 @@ class WifiConnectRequest(BaseModel):
 class WifiHotspotActionRequest(BaseModel):
     pin: Optional[str] = ""
     enable: bool = True
+
+
+class FighterSaveRequest(BaseModel):
+    client_id: str
+    fighter_name: str
+    head_mode: str = "manual"
+    config: Dict[str, Any] = {}
+    photo_head_b64: Optional[str] = None
+
+
+class FighterPhotoRequest(BaseModel):
+    client_id: str
+    image_data: str
+
+
+class ArenaClientRequest(BaseModel):
+    client_id: str
+    bot_count: int = 1
+    stage: Optional[str] = None
+
+
+class ArenaBotRequest(BaseModel):
+    action: str = "add"  # "add" or "remove"
+
+
+class ArenaStageRequest(BaseModel):
+    stage: str
 
 
 def verify_host_pin(pin: Optional[str], request: Optional[Request] = None) -> None:
@@ -754,6 +825,118 @@ async def api_vote(req: VoteRequest) -> Dict[str, Any]:
     return res
 
 
+# --- Smash Arena & Fighter Creator API ---
+@app.get("/api/fighter")
+async def api_get_fighter(client_id: str = Query(...)) -> Dict[str, Any]:
+    fighter = fighter_engine.ensure_fighter_for_client(client_id)
+    return {
+        "ok": True,
+        "fighter": fighter,
+        "presets": {
+            "body_styles": fighter_engine.BODY_STYLES,
+            "hair_styles": fighter_engine.HAIR_STYLES,
+            "weapons": fighter_engine.WEAPONS,
+            "special_moves": fighter_engine.SPECIAL_MOVES,
+            "skin_palette": fighter_engine.SKIN_PALETTE,
+            "hair_palette": fighter_engine.HAIR_PALETTE,
+            "primary_palette": fighter_engine.PRIMARY_PALETTE,
+            "accent_palette": fighter_engine.ACCENT_PALETTE,
+        },
+    }
+
+
+@app.post("/api/fighter")
+async def api_save_fighter(req: FighterSaveRequest) -> Dict[str, Any]:
+    database.ensure_user(req.client_id)
+    clean_cfg = fighter_engine.sanitize_fighter_config(req.config, req.client_id)
+    saved = database.upsert_fighter(
+        client_id=req.client_id,
+        fighter_name=req.fighter_name,
+        head_mode=req.head_mode,
+        config=clean_cfg,
+        photo_head_b64=req.photo_head_b64,
+    )
+    arena_manager.refresh_fighter_in_seats(req.client_id)
+    await broadcast_state()
+    return {"ok": True, "fighter": saved}
+
+
+@app.post("/api/fighter/from-photo")
+async def api_fighter_from_photo(req: FighterPhotoRequest) -> Dict[str, Any]:
+    existing = fighter_engine.ensure_fighter_for_client(req.client_id)
+    try:
+        res = await asyncio.to_thread(
+            fighter_engine.generate_fighter_from_photo_sync,
+            req.image_data,
+            existing.get("fighter_name", "FIGHTER"),
+        )
+        return res
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Photo processing failed: {exc}")
+
+
+@app.get("/api/arena/state")
+async def api_arena_state() -> Dict[str, Any]:
+    return {"ok": True, "arena": arena_manager.get_public_state()}
+
+
+@app.post("/api/arena/join")
+async def api_arena_join(req: ArenaClientRequest) -> Dict[str, Any]:
+    if database.get_karaoke_mode():
+        database.set_karaoke_mode(False)
+    res = arena_manager.join(req.client_id)
+    await broadcast_state()
+    return res
+
+
+@app.post("/api/arena/solo")
+async def api_arena_solo(req: ArenaClientRequest) -> Dict[str, Any]:
+    if database.get_karaoke_mode():
+        database.set_karaoke_mode(False)
+    res = arena_manager.solo_vs_cpu(req.client_id, bot_count=req.bot_count, stage=req.stage)
+    await broadcast_state()
+    return res
+
+
+@app.post("/api/arena/leave")
+async def api_arena_leave(req: ArenaClientRequest) -> Dict[str, Any]:
+    res = arena_manager.leave(req.client_id)
+    await broadcast_state()
+    return res
+
+
+@app.post("/api/arena/bot")
+async def api_arena_bot(req: ArenaBotRequest) -> Dict[str, Any]:
+    res = arena_manager.remove_bot() if req.action == "remove" else arena_manager.add_bot()
+    await broadcast_state()
+    return res
+
+
+@app.post("/api/arena/stage")
+async def api_arena_stage(req: ArenaStageRequest) -> Dict[str, Any]:
+    res = arena_manager.set_stage(req.stage)
+    await broadcast_state()
+    return res
+
+
+@app.post("/api/arena/start")
+async def api_arena_start(req: ArenaClientRequest) -> Dict[str, Any]:
+    if database.get_karaoke_mode():
+        database.set_karaoke_mode(False)
+    res = arena_manager.start_match(req.client_id)
+    await broadcast_state()
+    return res
+
+
+@app.post("/api/arena/rematch")
+async def api_arena_rematch(req: ArenaClientRequest) -> Dict[str, Any]:
+    if database.get_karaoke_mode():
+        database.set_karaoke_mode(False)
+    res = arena_manager.rematch(req.client_id)
+    await broadcast_state()
+    return res
+
+
 # --- Audio Streaming & Deck Advancement ---
 @app.get("/api/audio/{video_id}")
 async def serve_normalized_audio(video_id: str) -> FileResponse:
@@ -889,6 +1072,8 @@ async def api_host_action(req: HostActionRequest, request: Request) -> Dict[str,
             raw_k = req.action.split(":", 1)[1].strip().lower()
             enabled = raw_k in ("1", "true", "on", "yes")
         new_k = database.set_karaoke_mode(enabled)
+        if new_k and arena_manager.status != "idle":
+            arena_manager.reset()
         if prefetch_engine:
             prefetch_engine.trigger_Pass()
         await broadcast_state()
@@ -898,6 +1083,28 @@ async def api_host_action(req: HostActionRequest, request: Request) -> Dict[str,
             else "KARAOKE MODE OFF! RESTORED 8-BIT SPRITE STAGES & DUAL-DECK AUDIO."
         )
         return {"ok": True, "karaoke_mode": new_k, "message": msg}
+
+    elif req.action == "toggle_arena_enabled" or req.action.startswith("set_arena_enabled:"):
+        if req.action == "toggle_arena_enabled":
+            enabled = not database.get_arena_enabled()
+        else:
+            raw_a = req.action.split(":", 1)[1].strip().lower()
+            enabled = raw_a in ("1", "true", "on", "yes")
+        new_a = database.set_arena_enabled(enabled)
+        if not new_a and arena_manager.status != "idle":
+            arena_manager.reset()
+        await broadcast_state()
+        msg = (
+            "SMASH ARENA ENABLED! GUESTS CAN JOIN FROM [BRAWL] ON THEIR PHONES."
+            if new_a
+            else "SMASH ARENA LOCKED BY HOST. RETURNED TO MUSIC VISUALIZER."
+        )
+        return {"ok": True, "arena_enabled": new_a, "message": msg}
+
+    elif req.action == "reset_arena":
+        arena_manager.reset()
+        await broadcast_state()
+        return {"ok": True, "message": "SMASH ARENA RESET! RETURNED TO 8-BIT MUSIC VISUALIZER."}
 
     elif req.action == "reject" and req.queue_id is not None:
         ok = database.reject_or_remove_track(req.queue_id)
@@ -1038,6 +1245,33 @@ async def websocket_endpoint(
                 user = database.reroll_username(client_id)
                 await websocket.send_json({"type": "user_updated", "user": user})
                 await broadcast_state()
+
+            elif mtype == "fighter_input" and role == "mobile":
+                # Zero-DB low-latency relay directly to the Big Screen arena engine
+                if arena_manager.status == "playing":
+                    await ws_manager.send_to_role(
+                        "bigscreen",
+                        {
+                            "type": "fighter_input",
+                            "client_id": client_id,
+                            "input": msg.get("input") or {},
+                        },
+                    )
+
+            elif mtype == "arena_hud" and role == "bigscreen":
+                # Lightweight live HUD snapshot (stocks, %, rumble cues) pushed to active mobile fighters
+                targets = arena_manager.active_human_client_ids()
+                if targets:
+                    await ws_manager.send_to_clients(targets, msg)
+
+            elif mtype == "arena_match_end" and role == "bigscreen":
+                finished = arena_manager.finish_match(
+                    match_id=int(msg.get("match_id", 0)),
+                    winner_client_id=msg.get("winner_client_id"),
+                    rankings=msg.get("rankings") or [],
+                )
+                if finished:
+                    await broadcast_state()
 
             elif mtype == "host_command":
                 cmd_pin = str(msg.get("pin", "")).strip()

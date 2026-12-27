@@ -53,6 +53,11 @@ Guests scan a QR code on the TV to join from their phones (over 5G/LTE or Wi-Fi�
   - **Zero Pre-fetch / Zero Normalization Bandwidth**: In Karaoke Mode, background `yt-dlp` / `ffmpeg` downloading is automatically paused and videos stream directly via the YouTube IFrame Player API.
   - **Automatic Karaoke Video Resolution & Embed Verification**: Mobile Open Search automatically searches for embeddable YouTube karaoke lyric videos, and even existing non-karaoke songs or Seed Pool tracks automatically resolve to their matching karaoke lyric video when Karaoke Mode is turned on.
 
+- **8-Bit Smash Arena (1–4P Phone-Controlled Fighting Game)**:
+  - **Play Right in the TV Stage Window**: Guests tap the **`⚔ BRAWL`** tab on their phone to challenge up to 3 friends or CPU bots (`1v1 vs CPU` or `4P Chaos`) right inside the Big Screen stage window while the music, live queue, and QR code stay visible.
+  - **Manual & Photo-to-Character Fighter Creator**: Customize your 8-bit fighter's name, class (`Brawler`, `Ninja`, `Mecha`, `Wizard`), hair/hat, weapon, colors, and special move (`Pixel Fireball`, `Shoryu Upper`, `8-Bit Meteor`, `Bass Shockwave`) — or snap a selfie to toggle between an NBA-Jam-style **Pixelated Selfie Head** (works 100% offline) and a **Gemini 2.5 Flash AI 8-Bit Avatar**.
+  - **Classic Smash Bros Physics**: `% Damage` + scaling knockback, 3 stocks, blast-zone KO explosions, beat-synced Smash Star power-ups, 3 stages (`Neon Battlefield`, `Final Synth`, `Arcade Rooftop`), and Arena wins tracked on the TV leaderboard.
+
 - **Pocket Arcade Mobile DJ Controller (`/mobile`)**:
   - **Automatic Public HTTPS Tunnel**: Spawns a free outbound SSH reverse tunnel (`localhost.run`) on startup and updates the TV QR code automatically—guests can scan and join over mobile data (5G/LTE) even if they aren't on the venue's Wi-Fi.
   - **Two Party Modes (Switchable Live by Host)**:

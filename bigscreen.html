@@ -78,8 +78,65 @@
         <span id="sceneSourceTag" class="hidden">[GEMINI AI]</span>
       </header>
 
-      <!-- Open Middle Area: 8-Bit AI Sprite Stage (default) OR Karaoke YouTube Lyric Video Monitor -->
+      <!-- Open Middle Area: 8-Bit AI Sprite Stage (default), Karaoke Monitor, OR Smash Arena -->
       <div id="spriteStageSpacer" class="flex-1 min-h-0 pointer-events-none"></div>
+
+      <!-- 8-Bit Smash Arena Stage Panel (1-4P Phone-Controlled Fighting Game) -->
+      <div id="arenaStagePanel" class="hidden pixel-box-highlight flex-1 min-h-0 flex flex-col overflow-hidden bg-[#070414] relative">
+        <div class="px-3.5 py-2 bg-black/95 border-b-2 border-pink-500 flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="px-2 py-0.5 bg-pink-600 text-white text-[8px] xl:text-[9px] blink-arcade shrink-0">SMASH ARENA</span>
+            <span id="arenaStageLabel" class="text-[9px] xl:text-[10px] neon-text truncate">NEON BATTLEFIELD</span>
+          </div>
+          <div class="flex items-center gap-2.5 shrink-0">
+            <span id="arenaMatchTimer" class="text-[9px] xl:text-[10px] text-amber-300">LOBBY</span>
+            <span class="text-[8px] text-gray-400 hidden sm:inline">JOIN ON PHONE &rarr; [BRAWL]</span>
+          </div>
+        </div>
+
+        <div class="relative flex-1 min-h-0 w-full bg-[#070414] flex items-center justify-center overflow-hidden">
+          <canvas
+            id="arenaCanvas"
+            width="480"
+            height="270"
+            class="w-full h-full object-contain"
+            style="image-rendering: pixelated; image-rendering: crisp-edges;"
+          ></canvas>
+
+          <!-- Arena Lobby Overlay -->
+          <div id="arenaLobbyOverlay" class="hidden absolute inset-0 bg-black/80 flex flex-col items-center justify-center p-4 text-center">
+            <div class="text-sm xl:text-lg highlight-text mb-1 blink-arcade">CHALLENGERS APPROACHING!</div>
+            <div class="text-[8px] xl:text-[10px] text-gray-300 mb-3">
+              SCAN QR CODE &rarr; TAP [BRAWL] TAB TO BUILD YOUR FIGHTER &amp; JOIN
+            </div>
+            <div id="arenaLobbySlots" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full max-w-2xl mb-3">
+              <!-- Populated dynamically -->
+            </div>
+            <div id="arenaLobbyFooter" class="text-[8px] xl:text-[9px] neon-text">
+              WAITING FOR PLAYER 1 TO PRESS [ START FIGHT! ] ON PHONE...
+            </div>
+          </div>
+
+          <!-- Arena Victory Podium Overlay -->
+          <div id="arenaResultsOverlay" class="hidden absolute inset-0 bg-black/85 flex flex-col items-center justify-center p-4 text-center">
+            <div class="text-xs xl:text-sm text-amber-300 mb-1">GAME SET!</div>
+            <div id="arenaWinnerBanner" class="text-base xl:text-2xl highlight-text mb-3 blink-arcade">
+              CHAMPION WINS!
+            </div>
+            <div id="arenaResultsList" class="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full max-w-2xl mb-3">
+              <!-- Populated dynamically -->
+            </div>
+            <div class="text-[8px] xl:text-[9px] neon-text">
+              TAP [REMATCH] ON YOUR PHONE OR RETURNING TO MUSIC VISUALIZER...
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Fighter Stock & % Damage HUD Strip -->
+        <div id="arenaHudStrip" class="px-3 py-2 bg-black/95 border-t-2 border-[#00f5d4]/60 grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
 
       <div id="karaokeStagePanel" class="hidden pixel-box-highlight flex-1 min-h-0 flex flex-col overflow-hidden bg-black relative">
         <div class="px-3.5 py-2 bg-black/95 border-b-2 border-pink-500 flex items-center justify-between gap-2 shrink-0">
@@ -259,8 +316,9 @@
     </aside>
   </div>
 
-  <script src="/static/js/bigscreen-audio.js?v=5"></script>
-  <script src="/static/js/bigscreen-stages.js?v=5"></script>
-  <script src="/static/js/bigscreen-app.js?v=5"></script>
+  <script src="/static/js/bigscreen-audio.js?v=6"></script>
+  <script src="/static/js/bigscreen-stages.js?v=6"></script>
+  <script src="/static/js/bigscreen-arena.js?v=1"></script>
+  <script src="/static/js/bigscreen-app.js?v=6"></script>
 </body>
 </html>

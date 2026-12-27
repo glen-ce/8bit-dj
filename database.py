@@ -164,6 +164,18 @@ def init_db() -> None:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS fighters (
+                client_id TEXT PRIMARY KEY,
+                fighter_name TEXT NOT NULL,
+                head_mode TEXT NOT NULL DEFAULT 'manual',
+                config_json TEXT NOT NULL,
+                photo_head_b64 TEXT DEFAULT '',
+                arena_wins INTEGER DEFAULT 0,
+                arena_kos INTEGER DEFAULT 0,
+                arena_matches INTEGER DEFAULT 0,
+                updated_at REAL DEFAULT (strftime('%s','now'))
+            );
             """
         )
 
@@ -177,6 +189,9 @@ def init_db() -> None:
         # Default party mode: 'free_for_all' (Private Party / instant queue) vs 'host_approval' (Pub / moderated)
         conn.execute(
             "INSERT OR IGNORE INTO settings (key, value) VALUES ('party_mode', 'free_for_all')"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES ('arena_enabled', '1')"
         )
         conn.execute(
             "INSERT OR IGNORE INTO settings (key, value) VALUES ('karaoke_mode', '0')"
@@ -787,15 +802,124 @@ def get_leaderboard(limit: int = 8) -> List[Dict[str, Any]]:
     with get_conn() as conn:
         rows = conn.execute(
             """
-            SELECT client_id, username, wins, requests_count, votes_cast
-            FROM users
-            WHERE client_id != 'system_seed' AND (wins > 0 OR requests_count > 0 OR votes_cast > 0)
-            ORDER BY wins DESC, votes_cast DESC, requests_count DESC
+            SELECT
+                u.client_id,
+                u.username,
+                u.wins,
+                u.requests_count,
+                u.votes_cast,
+                COALESCE(f.arena_wins, 0) AS arena_wins,
+                COALESCE(f.arena_kos, 0) AS arena_kos,
+                COALESCE(f.fighter_name, '') AS fighter_name
+            FROM users u
+            LEFT JOIN fighters f ON f.client_id = u.client_id
+            WHERE u.client_id != 'system_seed'
+              AND (u.wins > 0 OR u.requests_count > 0 OR u.votes_cast > 0 OR COALESCE(f.arena_wins, 0) > 0)
+            ORDER BY (u.wins + COALESCE(f.arena_wins, 0)) DESC, COALESCE(f.arena_wins, 0) DESC, u.votes_cast DESC, u.requests_count DESC
             LIMIT ?
             """,
             (limit,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+def get_arena_enabled() -> bool:
+    return get_setting("arena_enabled", "1").strip().lower() in ("1", "true", "on", "yes")
+
+
+def set_arena_enabled(enabled: bool) -> bool:
+    val = "1" if enabled else "0"
+    set_setting("arena_enabled", val)
+    return enabled
+
+
+def get_fighter(client_id: str) -> Optional[Dict[str, Any]]:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM fighters WHERE client_id = ?", (client_id,)
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        try:
+            d["config"] = json.loads(d.pop("config_json", "{}"))
+        except Exception:
+            d["config"] = {}
+        return d
+
+
+def upsert_fighter(
+    client_id: str,
+    fighter_name: str,
+    head_mode: str,
+    config: Dict[str, Any],
+    photo_head_b64: Optional[str] = None,
+) -> Dict[str, Any]:
+    now = time.time()
+    clean_name = (fighter_name or "FIGHTER").strip()[:16] or "FIGHTER"
+    clean_mode = head_mode if head_mode in ("manual", "photo_head", "ai_avatar") else "manual"
+    with get_conn() as conn:
+        existing = conn.execute(
+            "SELECT photo_head_b64, arena_wins, arena_kos, arena_matches FROM fighters WHERE client_id = ?",
+            (client_id,),
+        ).fetchone()
+        final_photo = photo_head_b64 if photo_head_b64 is not None else (
+            existing["photo_head_b64"] if existing else ""
+        )
+        # Keep stored photo head compact (<24KB data URL)
+        if final_photo and len(final_photo) > 28000:
+            final_photo = ""
+        if existing:
+            conn.execute(
+                """
+                UPDATE fighters
+                SET fighter_name = ?, head_mode = ?, config_json = ?, photo_head_b64 = ?, updated_at = ?
+                WHERE client_id = ?
+                """,
+                (clean_name, clean_mode, json.dumps(config), final_photo, now, client_id),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO fighters (client_id, fighter_name, head_mode, config_json, photo_head_b64, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (client_id, clean_name, clean_mode, json.dumps(config), final_photo, now),
+            )
+        conn.commit()
+    return get_fighter(client_id) or {}
+
+
+def record_arena_match_result(
+    winner_client_id: Optional[str],
+    participants: List[Dict[str, Any]],
+) -> None:
+    """Persists match stats (matches, KOs, arena_wins) for all human fighters."""
+    now = time.time()
+    with get_conn() as conn:
+        for p in participants:
+            cid = str(p.get("client_id") or "")
+            if not cid or cid.startswith("cpu_bot_"):
+                continue
+            kos = max(0, int(p.get("kos", 0)))
+            is_winner = 1 if (winner_client_id and cid == winner_client_id) else 0
+            conn.execute(
+                """
+                UPDATE fighters
+                SET arena_matches = arena_matches + 1,
+                    arena_kos = arena_kos + ?,
+                    arena_wins = arena_wins + ?,
+                    updated_at = ?
+                WHERE client_id = ?
+                """,
+                (kos, is_winner, now, cid),
+            )
+            if is_winner:
+                conn.execute(
+                    "UPDATE users SET wins = wins + 1, updated_at = ? WHERE client_id = ?",
+                    (now, cid),
+                )
+        conn.commit()
 
 
 def get_cached_scene(video_id: str) -> Optional[Dict[str, Any]]:
