@@ -65,7 +65,7 @@ function renderMobileState(state) {
     document.getElementById('djWins').textContent = `${state.user.wins || 0} WINS`;
     document.getElementById('djVotes').textContent = `${state.user.votes_cast || 0} VOTES`;
     if (typeof window.syncFighterNameFromDj === 'function') {
-      window.syncFighterNameFromDj(state.user.username);
+      window.syncFighterNameFromDj(state.user.username, false);
     }
   }
 
@@ -307,7 +307,7 @@ async function rerollUsername() {
       document.getElementById('djUsername').textContent = data.user.username;
       localStorage.setItem('jukebox_username', data.user.username);
       if (typeof window.syncFighterNameFromDj === 'function') {
-        window.syncFighterNameFromDj(data.user.username);
+        window.syncFighterNameFromDj(data.user.username, true);
       }
       showToast(`NEW NAME: ${data.user.username}`);
     }
@@ -332,7 +332,7 @@ async function undoUsername() {
       document.getElementById('djUsername').textContent = data.user.username;
       localStorage.setItem('jukebox_username', data.user.username);
       if (typeof window.syncFighterNameFromDj === 'function') {
-        window.syncFighterNameFromDj(data.user.username);
+        window.syncFighterNameFromDj(data.user.username, true);
       }
       showToast(`RESTORED NAME: ${data.user.username}`);
     }

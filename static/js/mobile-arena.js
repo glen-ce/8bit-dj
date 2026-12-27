@@ -353,8 +353,10 @@
     if (creatorOpen) refreshCreatorUi();
   };
 
-  window.syncFighterNameFromDj = function (djName) {
+  window.syncFighterNameFromDj = function (djName, fromUserAction = false) {
     if (!myFighter || !djName) return;
+    // Never overwrite what the user is actively typing in Fighter Garage on a passive state_sync
+    if (creatorOpen && !fromUserAction) return;
     if (myFighter.fighter_name !== djName) {
       myFighter.fighter_name = djName;
       refreshCreatorUi();
